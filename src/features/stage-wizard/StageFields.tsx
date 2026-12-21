@@ -1,10 +1,22 @@
 import { useState } from 'react'
 import { useAppStore } from '../../lib/store'
 import {
+  buildManuscriptExport,
+  chapterOneHasText,
   chapterOneWordCount,
   chapterNumber,
+  exportFilename,
   scenesOfChapter,
 } from '../../lib/manuscript'
+import { REVISION_GROUPS, revisionCheckedCount } from '../../lib/revision'
+import {
+  buildDocx,
+  buildEpub,
+  buildReadingHtml,
+  EXPORT_FORMAT_LABELS,
+} from '../publish/exports'
+import { downloadBytes, downloadText } from '../publish/download'
+import type { ExportFormat } from '../../lib/types'
 import type { Character, CharacterRole, OutlineChapter, SceneCard } from '../../lib/types'
 import { PLOT_BEATS } from './stages'
 import {
@@ -514,6 +526,232 @@ export function StageSixFields() {
       <button type="button" className="btn btn-primary" onClick={() => openEditor()}>
         <BookIcon /> Buka editor naskah
       </button>
+    </div>
+  )
+}
+
+export function StageSevenFields() {
+  const project = useAppStore((state) => state.data.project)
+  const setRevisionCheck = useAppStore((state) => state.setRevisionCheck)
+  const setRevisionNote = useAppStore((state) => state.setRevisionNote)
+  const openEditor = useAppStore((state) => state.openEditor)
+  const hasText = chapterOneHasText(project)
+  const checked = revisionCheckedCount(project)
+  const percent = Math.round((checked / 10) * 100)
+  return (
+    <div className="field-stack">
+      <div className="word-progress" role="status" aria-label="Kemajuan revisi bab 1">
+        <p>
+          <strong>{checked} dari 10</strong> butir revisi tercentang
+        </p>
+        <div
+          className="word-progress-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={10}
+          aria-valuenow={checked}
+          aria-label="Kemajuan revisi bab 1"
+        >
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        <p className="field-hint">
+          Centang hanya setelah kamu benar-benar memeriksa dan mengubah yang perlu.
+        </p>
+      </div>
+
+      {!hasText && (
+        <div className="locked-note" role="note">
+          <p>
+            Tulis dulu bab 1-mu di Perpustakaan Draft, lalu kembali ke sini untuk
+            merevisinya.
+          </p>
+        </div>
+      )}
+
+      <button type="button" className="btn btn-primary" onClick={() => openEditor()}>
+        <BookIcon /> Buka editor naskah
+      </button>
+
+      {REVISION_GROUPS.map((group) => (
+        <section key={group.id} className="revision-group" aria-label={`Revisi ${group.label}`}>
+          <h4 className="scene-chapter-title">{group.label}</h4>
+          <div className="revision-items">
+            {group.items.map((item) => {
+              const isChecked = project.revision.checks[item.id]
+              return (
+                <article
+                  key={item.id}
+                  className={`revision-item${isChecked ? ' revision-item-done' : ''}`}
+                >
+                  <label className="revision-check" htmlFor={`revisi-${item.id}`}>
+                    <input
+                      id={`revisi-${item.id}`}
+                      type="checkbox"
+                      checked={isChecked}
+                      disabled={!hasText}
+                      onChange={(event) => setRevisionCheck(item.id, event.target.checked)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                  <div className="field revision-note-field">
+                    <label htmlFor={`revisi-${item.id}-catatan`}>
+                      Catatan revisi: {item.label}
+                    </label>
+                    <input
+                      id={`revisi-${item.id}-catatan`}
+                      className="input"
+                      type="text"
+                      value={project.revision.notes[item.id]}
+                      disabled={!hasText}
+                      onChange={(event) => setRevisionNote(item.id, event.target.value)}
+                      placeholder="Apa yang kamu ubah? (opsional)"
+                    />
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function formatExportTime(waktu: string): string {
+  const date = new Date(waktu)
+  if (Number.isNaN(date.getTime())) return waktu
+  return date.toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+export function StageEightFields() {
+  const project = useAppStore((state) => state.data.project)
+  const setProjectTitle = useAppStore((state) => state.setProjectTitle)
+  const recordExport = useAppStore((state) => state.recordExport)
+  const openReader = useAppStore((state) => state.openReader)
+  const openPrint = useAppStore((state) => state.openPrint)
+  const [lastExport, setLastExport] = useState<ExportFormat | null>(null)
+
+  const finishExport = (format: ExportFormat) => {
+    recordExport(format)
+    setLastExport(format)
+  }
+
+  const handleEpub = () => {
+    downloadBytes(
+      exportFilename(project, 'epub'),
+      buildEpub(project),
+      'application/epub+zip',
+    )
+    finishExport('epub')
+  }
+
+  const handleDocx = () => {
+    downloadBytes(
+      exportFilename(project, 'docx'),
+      buildDocx(project),
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    finishExport('docx')
+  }
+
+  const handleTextExport = (format: 'md' | 'txt') => {
+    downloadText(
+      exportFilename(project, format),
+      buildManuscriptExport(project, format),
+      format === 'md' ? 'text/markdown' : 'text/plain',
+    )
+    finishExport(format)
+  }
+
+  const handleHtml = () => {
+    downloadText(exportFilename(project, 'html'), buildReadingHtml(project), 'text/html')
+    finishExport('html')
+  }
+
+  const history = [...project.exports].reverse()
+  return (
+    <div className="field-stack">
+      <div className="field">
+        <label htmlFor="judul-novel-sementara">
+          Judul novel (sementara){' '}
+          <span className="field-hint">dipakai di halaman judul dan nama berkas ekspor</span>
+        </label>
+        <input
+          id="judul-novel-sementara"
+          className="input"
+          type="text"
+          value={project.projectTitle}
+          onChange={(event) => setProjectTitle(event.target.value)}
+          placeholder="Contoh: Api Terakhir di Mercusuar"
+        />
+      </div>
+
+      <section aria-label="Pusat ekspor naskah">
+        <h4 className="scene-chapter-title">Ekspor naskahmu</h4>
+        <p className="progress-note">
+          Semua berkas dibuat di perangkat ini dari data lokalmu. Satu ekspor
+          berhasil menuntaskan tahap ini.
+        </p>
+        <div className="export-grid">
+          <button type="button" className="btn btn-primary" onClick={openPrint}>
+            Ekspor PDF
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={handleEpub}>
+            Ekspor EPUB
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={handleDocx}>
+            Ekspor DOCX
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => handleTextExport('md')}>
+            Ekspor Markdown
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => handleTextExport('txt')}>
+            Ekspor Teks
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={handleHtml}>
+            Unduh halaman baca HTML
+          </button>
+        </div>
+        {lastExport && (
+          <p className="export-feedback" role="status">
+            Ekspor {EXPORT_FORMAT_LABELS[lastExport]} berhasil dan tercatat di riwayat.
+          </p>
+        )}
+      </section>
+
+      <section aria-label="Halaman baca">
+        <h4 className="scene-chapter-title">Halaman baca</h4>
+        <p className="progress-note">
+          Lihat naskahmu seperti pembaca: judul, dunia cerita, lalu bab-babnya.
+          Tautan #baca hanya bekerja di perangkat ini; berkas HTML di atas yang
+          bisa dibagikan.
+        </p>
+        <button type="button" className="btn btn-secondary" onClick={openReader}>
+          <BookIcon /> Lihat halaman baca
+        </button>
+      </section>
+
+      <section aria-label="Riwayat ekspor">
+        <h4 className="scene-chapter-title">Riwayat ekspor</h4>
+        {history.length === 0 ? (
+          <p className="empty-note">Belum ada ekspor. Pilih satu format di atas untuk mulai.</p>
+        ) : (
+          <ul className="export-history">
+            {history.map((event, index) => (
+              <li key={`${event.waktu}-${event.format}-${index}`}>
+                <span>{EXPORT_FORMAT_LABELS[event.format]}</span>
+                <time dateTime={event.waktu}>{formatExportTime(event.waktu)}</time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   )
 }

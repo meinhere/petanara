@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildManuscriptExport,
+  chapterOneHasText,
+  chapterOneText,
   chapterOneWordCount,
   countWords,
+  displayTitle,
+  exportFilename,
   manuscriptFilename,
   textToDoc,
   totalWordCount,
@@ -76,6 +80,26 @@ describe('ekspor naskah', () => {
     expect(manuscriptFilename(project, 'txt')).toBe(
       'seorang-penjaga-mercusuar-harus-menyalakan-api.txt',
     )
+  })
+
+  it('judul tahap 8 menang atas judul lama untuk ekspor dan nama berkas', () => {
+    const project = projectWithScenes()
+    project.projectTitle = 'Mercusuar Terakhir'
+    expect(displayTitle(project)).toBe('Mercusuar Terakhir')
+    expect(buildManuscriptExport(project, 'md')).toContain('# Mercusuar Terakhir')
+    expect(exportFilename(project, 'epub')).toBe('mercusuar-terakhir.epub')
+    expect(exportFilename(project, 'docx')).toBe('mercusuar-terakhir.docx')
+  })
+
+  it('teks bab 1 menggabungkan isi bab dan scene berurutan untuk gerbang revisi', () => {
+    const project = projectWithScenes()
+    expect(chapterOneHasText(project)).toBe(true)
+    expect(chapterOneText(project)).toBe(
+      'Kabut turun ke dermaga.\n\nApi itu padam sebelum senja.',
+    )
+    const empty = createEmptyState().project
+    expect(chapterOneHasText(empty)).toBe(false)
+    expect(chapterOneText(empty)).toBe('')
   })
 
   it('naskah kosong tetap menghasilkan berkas yang jujur', () => {

@@ -5,11 +5,13 @@ import {
   newId,
   type Character,
   type CharacterRole,
+  type ExportFormat,
   type ManuscriptContent,
   type OutlineChapter,
   type PlotBeatId,
   type ProjectData,
   type ProjectState,
+  type RevisionItemId,
   type SceneCard,
   type StageId,
 } from './types'
@@ -74,6 +76,8 @@ interface AppStore {
   panelOpen: boolean
   editorOpen: boolean
   editorEntryId: string | null
+  readerOpen: boolean
+  printOpen: boolean
   started: boolean
   mode: ViewMode
   theme: Theme
@@ -97,10 +101,20 @@ interface AppStore {
   removeScene: (id: string) => void
   moveScene: (id: string, direction: -1 | 1) => void
   setChapterOneTarget: (target: number) => void
+  setProjectTitle: (title: string) => void
+  setRevisionCheck: (id: RevisionItemId, checked: boolean) => void
+  setRevisionNote: (id: RevisionItemId, note: string) => void
+  recordExport: (format: ExportFormat) => void
+  dismissCelebration: () => void
   updateEntryContent: (entryId: string, content: ManuscriptContent) => void
   openEditor: (entryId?: string) => void
   closeEditor: () => void
+  openReader: () => void
+  closeReader: () => void
+  openPrint: () => void
+  closePrint: () => void
   selectStage: (id: StageId, openPanel?: boolean) => void
+  showStage: (id: StageId) => void
   closePanel: () => void
   startJourney: () => void
   dismissOpening: () => void
@@ -178,6 +192,18 @@ function initialMotionMode(): MotionMode {
   }
 }
 
+function replaceHash(hash: string) {
+  try {
+    window.history.replaceState(
+      null,
+      '',
+      hash || window.location.pathname + window.location.search,
+    )
+  } catch {
+    // Hash hanya penanda rute; layar tetap berpindah tanpanya.
+  }
+}
+
 export const useAppStore = create<AppStore>((set, get) => ({
   data: createEmptyState(),
   loaded: false,
@@ -190,6 +216,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
   editorOpen:
     typeof window !== 'undefined' && window.location.hash === '#editor',
   editorEntryId: null,
+  readerOpen:
+    typeof window !== 'undefined' && window.location.hash === '#baca',
+  printOpen:
+    typeof window !== 'undefined' && window.location.hash === '#cetak',
   started: false,
   mode: initialMode(),
   theme: initialTheme(),
@@ -419,6 +449,56 @@ export const useAppStore = create<AppStore>((set, get) => ({
     })
   },
 
+  setProjectTitle: (title) => {
+    // Judul lama diselaraskan agar ekspor lama dan baru membaca judul yang sama.
+    get().updateProject({ projectTitle: title, judul: title })
+  },
+
+  setRevisionCheck: (id, checked) => {
+    const revision = get().data.project.revision
+    get().updateProject({
+      revision: {
+        ...revision,
+        checks: { ...revision.checks, [id]: checked },
+      },
+    })
+  },
+
+  setRevisionNote: (id, note) => {
+    const revision = get().data.project.revision
+    get().updateProject({
+      revision: {
+        ...revision,
+        notes: { ...revision.notes, [id]: note },
+      },
+    })
+  },
+
+  recordExport: (format) => {
+    const { data } = get()
+    set({
+      data: {
+        ...data,
+        project: {
+          ...data.project,
+          exports: [
+            ...data.project.exports,
+            { format, waktu: new Date().toISOString() },
+          ],
+        },
+      },
+    })
+    // Peristiwa ekspor adalah milestone tahap 8: simpan seketika.
+    saveNow(get, set)
+  },
+
+  dismissCelebration: () => {
+    const { data } = get()
+    if (data.celebrationSeen) return
+    set({ data: { ...data, celebrationSeen: true } })
+    saveNow(get, set)
+  },
+
   updateEntryContent: (entryId, content) => {
     if (entryId.startsWith('scene:')) {
       get().updateScene(entryId.slice('scene:'.length), { content })
@@ -431,23 +511,39 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({
       editorOpen: true,
       editorEntryId: entryId ?? get().editorEntryId,
+      readerOpen: false,
+      printOpen: false,
       panelOpen: false,
     })
-    try {
-      window.history.replaceState(null, '', '#editor')
-    } catch {
-      // Hash hanya penanda rute; editor tetap terbuka tanpanya.
-    }
+    replaceHash('#editor')
   },
 
   closeEditor: () => {
     get().flushSave()
     set({ editorOpen: false })
-    try {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
-    } catch {
-      // Abaikan: kembali ke peta tidak bergantung pada hash.
-    }
+    replaceHash('')
+  },
+
+  openReader: () => {
+    get().flushSave()
+    set({ readerOpen: true, editorOpen: false, printOpen: false, panelOpen: false })
+    replaceHash('#baca')
+  },
+
+  closeReader: () => {
+    set({ readerOpen: false })
+    replaceHash('')
+  },
+
+  openPrint: () => {
+    get().flushSave()
+    set({ printOpen: true, editorOpen: false, readerOpen: false, panelOpen: false })
+    replaceHash('#cetak')
+  },
+
+  closePrint: () => {
+    set({ printOpen: false })
+    replaceHash('')
   },
 
   selectStage: (id, openPanel = true) => {
@@ -468,6 +564,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
       started: true,
       focusRequest: { target: id, nonce: state.focusRequest.nonce + 1 },
     })
+  },
+
+  showStage: (id) => {
+    // Membuka panel tanpa toggle: dipakai tombol perayaan "Unduh naskah"
+    // yang harus mendarat di panel tahap 8 walau panel itu sudah terbuka.
+    set((state) => ({
+      selectedStageId: id,
+      panelOpen: true,
+      started: true,
+      readerOpen: false,
+      printOpen: false,
+      editorOpen: false,
+      focusRequest: { target: id, nonce: state.focusRequest.nonce + 1 },
+    }))
+    replaceHash('')
   },
 
   closePanel: () => {
@@ -561,6 +672,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       panelOpen: false,
       editorOpen: false,
       editorEntryId: null,
+      readerOpen: false,
+      printOpen: false,
       started: false,
       justCompleted: null,
       saveStatus: 'saved',
@@ -578,6 +691,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       panelOpen: false,
       editorOpen: false,
       editorEntryId: null,
+      readerOpen: false,
+      printOpen: false,
       started: state.completed.length > 0,
       saveStatus: 'saved',
     })

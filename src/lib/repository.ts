@@ -1,15 +1,20 @@
 import { openDB, type IDBPDatabase } from 'idb'
 import {
   createEmptyPlotBeats,
+  createEmptyRevision,
   createEmptyState,
   EMPTY_CONTENT,
+  REVISION_ITEM_IDS,
   type Character,
   type CharacterRole,
+  type ExportEvent,
+  type ExportFormat,
   type ManuscriptContent,
   type OutlineChapter,
   type PlotBeatId,
   type PlotBeats,
   type ProjectState,
+  type RevisionData,
   type RichTextDocument,
   type SceneCard,
   type StageId,
@@ -48,7 +53,7 @@ export async function closeRepositoryForTests(): Promise<void> {
 export async function getState(): Promise<ProjectState> {
   const database = await db()
   const stored = (await database.get(STORE, KEY)) as unknown
-  // Data lama (skema 1) dimigrasikan saat dibaca agar progress pengguna
+  // Data lama (skema 1–2) dimigrasikan saat dibaca agar progress pengguna
   // yang sudah live tidak hilang saat aplikasi diperbarui.
   return stored ? migrateState(stored) : createEmptyState()
 }
@@ -81,6 +86,7 @@ export function importProject(json: string): ProjectState {
 const STAGE_IDS = new Set<string>(STAGES.map((stage) => stage.id))
 const CHARACTER_ROLES = new Set<string>(['protagonis', 'antagonis', 'pendukung'])
 const BEAT_IDS = PLOT_BEATS.map((beat) => beat.id)
+const EXPORT_FORMATS = new Set<string>(['pdf', 'epub', 'docx', 'md', 'txt', 'html'])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -243,10 +249,46 @@ function legacyFreeChaptersToOutline(value: unknown, outline: OutlineChapter[]):
   }
 }
 
+function validateRevision(value: unknown): RevisionData {
+  const revision = createEmptyRevision()
+  if (value === undefined) return revision
+  if (!isRecord(value)) {
+    throw new Error('Isian "revision" tidak valid. File ekspor mungkin rusak.')
+  }
+  const checks = isRecord(value.checks) ? value.checks : {}
+  const notes = isRecord(value.notes) ? value.notes : {}
+  for (const id of REVISION_ITEM_IDS) {
+    revision.checks[id] = checks[id] === true
+    revision.notes[id] = asOptionalString(notes[id])
+  }
+  return revision
+}
+
+function validateExports(value: unknown): ExportEvent[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    throw new Error('Isian "exports" tidak valid. File ekspor mungkin rusak.')
+  }
+  return value.map((item, index) => {
+    if (!isRecord(item)) {
+      throw new Error(`Riwayat ekspor ke-${index + 1} tidak valid. File ekspor mungkin rusak.`)
+    }
+    const format = typeof item.format === 'string' ? item.format : ''
+    if (!EXPORT_FORMATS.has(format)) {
+      throw new Error(`Format riwayat ekspor ke-${index + 1} tidak valid. File ekspor mungkin rusak.`)
+    }
+    const waktu = asOptionalString(item.waktu)
+    if (!waktu || Number.isNaN(Date.parse(waktu))) {
+      throw new Error(`Waktu riwayat ekspor ke-${index + 1} tidak valid. File ekspor mungkin rusak.`)
+    }
+    return { format: format as ExportFormat, waktu }
+  })
+}
+
 /**
- * Migrasi state tersimpan/import dari skema lama ke skema 2.
- * Skema 1 (tahap 1–2) diterima dan dilengkapi entitas baru kosong;
- * progress dan isian lama dipertahankan apa adanya.
+ * Migrasi state tersimpan/import dari skema lama ke skema 3.
+ * Skema 1 (tahap 1–2) dan skema 2 (tahap 1–6) diterima dan dilengkapi
+ * field baru kosong; progress dan isian lama dipertahankan apa adanya.
  */
 export function migrateState(value: unknown): ProjectState {
   return validateState(value)
@@ -256,7 +298,7 @@ function validateState(value: unknown): ProjectState {
   if (!isRecord(value)) {
     throw new Error('Struktur file tidak dikenali sebagai proyek PetaNara.')
   }
-  if (value.schemaVersion !== 1 && value.schemaVersion !== 2) {
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3) {
     throw new Error('Versi skema file tidak didukung. Ekspor ulang dari PetaNara versi ini.')
   }
   if (!isRecord(value.project)) {
@@ -286,11 +328,15 @@ function validateState(value: unknown): ProjectState {
 
   const outline = validateOutline(project.outline)
   legacyFreeChaptersToOutline(manuscriptRaw.freeChapters, outline)
+  const judulLama = asString(project.judul ?? '', 'judul')
+  const projectTitle =
+    typeof project.projectTitle === 'string' ? project.projectTitle : judulLama
 
   return normalizeState({
-    schemaVersion: 2,
+    schemaVersion: 3,
     project: {
-      judul: asString(project.judul ?? '', 'judul'),
+      judul: judulLama,
+      projectTitle,
       genre: asString(project.genre ?? '', 'genre'),
       logline: asString(project.logline ?? '', 'logline'),
       tema: asString(project.tema ?? '', 'tema'),
@@ -304,8 +350,11 @@ function validateState(value: unknown): ProjectState {
       manuscript: {
         targetBab1Kata,
       },
+      revision: validateRevision(project.revision),
+      exports: validateExports(project.exports),
     },
     completed,
+    celebrationSeen: value.celebrationSeen === true,
     updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date().toISOString(),
   })
 }
@@ -333,10 +382,24 @@ function normalizeState(state: ProjectState): ProjectState {
   for (const id of BEAT_IDS) {
     plotBeats[id as PlotBeatId] = state.project.plotBeats[id as PlotBeatId] ?? ''
   }
+  const revision = createEmptyRevision()
+  for (const id of REVISION_ITEM_IDS) {
+    revision.checks[id] = state.project.revision?.checks[id] === true
+    revision.notes[id] = state.project.revision?.notes[id] ?? ''
+  }
+  const exports = (state.project.exports ?? []).filter(
+    (event) => EXPORT_FORMATS.has(event.format) && !Number.isNaN(Date.parse(event.waktu)),
+  )
+  const title = state.project.projectTitle?.trim()
+    ? state.project.projectTitle
+    : (state.project.judul ?? '')
+  const completed = [...new Set(state.completed)]
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     project: {
       ...state.project,
+      judul: title,
+      projectTitle: title,
       lokasi,
       plotBeats,
       outline: state.project.outline,
@@ -347,8 +410,13 @@ function normalizeState(state: ProjectState): ProjectState {
             ? Math.floor(state.project.manuscript.targetBab1Kata)
             : 500,
       },
+      revision,
+      exports: exports.map((event) => ({ ...event })),
     },
-    completed: [...new Set(state.completed)],
+    completed,
+    // Perayaan hanya bermakna pada perjalanan tuntas; flag lama pada
+    // progress belum 8/8 tidak boleh menelan perayaan berikutnya.
+    celebrationSeen: completed.length >= STAGES.length ? state.celebrationSeen === true : false,
     updatedAt: state.updatedAt,
   }
 }

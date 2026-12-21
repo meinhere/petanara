@@ -1,9 +1,11 @@
 import type { PlotBeatId, ProjectData, StageId, StageState } from '../../lib/types'
 import {
+  chapterOneHasText,
   chapterOneWordCount,
   firstChapterScenes,
   qualifyingFirstChapterScenes,
 } from '../../lib/manuscript'
+import { revisionComplete } from '../../lib/revision'
 
 export interface PlotBeatDef {
   id: PlotBeatId
@@ -306,17 +308,30 @@ export const STAGES: Stage[] = [
     id: 'cermin-revisi',
     name: 'Cermin Revisi',
     position: [-11, 9],
-    goal: 'Periksa naskahmu: konsistensi dunia, pacing, dan dialog.',
+    goal: 'Periksa bab 1-mu: struktur, karakter, dan bahasa — lalu perbaiki yang perlu.',
     questions: [
-      'Adakah aturan dunia yang dilanggar tanpa penjelasan?',
-      'Scene mana yang terasa lambat atau bisa dipangkas?',
+      'Apakah pembuka bab 1 langsung memberi tahu siapa, di mana, dan apa yang tidak beres?',
+      'Scene mana yang bisa dihapus tanpa akibat — dan apa yang harus berubah di sana?',
       'Apakah setiap tokoh terdengar berbeda saat berbicara?',
     ],
     example:
-      'Temuan: di bab 2 Nara memakai mantra tanpa kehilangan ingatan — bertentangan dengan aturan dunia. Perbaiki: tambahkan ingatan yang hilang atau ubah mantranya.',
-    checklist: [],
-    completionRule: 'Selesai bila checklist revisi bab 1 tuntas.',
-    playable: false,
+      'Temuan: pembuka bab 1 terlalu lama menjelaskan dermaga sebelum konflik muncul. Perbaiki: pindahkan bunyi lonceng armada ke paragraf kedua, lalu catat perubahannya di butir pembuka.',
+    checklist: [
+      {
+        id: 'bab1-berisi',
+        label: 'bab 1 sudah berisi teks',
+        required: true,
+        test: (p) => chapterOneHasText(p),
+      },
+      {
+        id: 'revisi-lengkap',
+        label: '10 dari 10 butir checklist revisi tercentang',
+        required: true,
+        test: (p) => chapterOneHasText(p) && revisionComplete(p),
+      },
+    ],
+    completionRule: 'Selesai bila bab 1 berisi teks dan checklist revisi bab 1 tuntas (10 dari 10).',
+    playable: true,
   },
   {
     id: 'gerbang-terbit',
@@ -324,14 +339,34 @@ export const STAGES: Stage[] = [
     position: [7, -18],
     goal: 'Siapkan naskahmu untuk dibaca orang lain.',
     questions: [
+      'Judul sementara apa yang paling jujur mewakili ceritamu?',
+      'Format apa yang dibutuhkan pembaca pertamamu: PDF, EPUB, DOCX, atau halaman baca?',
       'Di mana kamu ingin menerbitkan: platform web-novel, cetak mandiri, atau penerbit?',
-      'Suasana apa yang harus ditangkap sampul bukumu?',
     ],
     example:
-      'Terbit di platform web-novel, satu bab per minggu. Sampul: mercusuar di tengah kabut, satu api kecil menyala, palet teal dan emas.',
-    checklist: [],
+      'Judul sementara: Api Terakhir di Mercusuar. Ekspor EPUB untuk dibaca di HP, halaman baca HTML untuk dibagikan ke pembaca pertama.',
+    checklist: [
+      {
+        id: 'ekspor-pertama',
+        label: 'minimal 1 ekspor naskah berhasil',
+        required: true,
+        test: (p) => p.exports.length >= 1,
+      },
+      {
+        id: 'judul-novel',
+        label: 'judul novel sementara terisi (bonus)',
+        required: false,
+        test: (p) => filled(p.projectTitle) || filled(p.judul),
+      },
+      {
+        id: 'halaman-baca-html',
+        label: 'halaman baca HTML diunduh (bonus)',
+        required: false,
+        test: (p) => p.exports.some((event) => event.format === 'html'),
+      },
+    ],
     completionRule: 'Selesai bila minimal 1 ekspor naskah berhasil dibuat.',
-    playable: false,
+    playable: true,
   },
 ]
 

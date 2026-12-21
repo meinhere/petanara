@@ -68,7 +68,7 @@ describe('ekspor-impor JSON', () => {
     const restored = importProject(exportProject(state))
     expect(restored.project).toEqual(state.project)
     expect(restored.completed).toEqual(state.completed)
-    expect(restored.schemaVersion).toBe(2)
+    expect(restored.schemaVersion).toBe(3)
   })
 
   it('memigrasikan ekspor skema 1 tanpa menghilangkan isian tahap 1–2', () => {
@@ -87,7 +87,7 @@ describe('ekspor-impor JSON', () => {
       updatedAt: '2026-12-21T06:00:00.000Z',
     })
     const migrated = importProject(legacy)
-    expect(migrated.schemaVersion).toBe(2)
+    expect(migrated.schemaVersion).toBe(3)
     expect(migrated.project.logline).toContain('penjaga mercusuar')
     expect(migrated.project.aturanDunia).toContain('menghapus satu ingatan')
     expect(migrated.project.lokasi).toEqual(['Mercusuar Terakhir', 'Kota Garam', ''])
@@ -98,6 +98,58 @@ describe('ekspor-impor JSON', () => {
     expect(Object.values(migrated.project.plotBeats)).toEqual([
       '', '', '', '', '', '', '', '',
     ])
+  })
+
+  it('memigrasikan ekspor skema 2 ke skema 3 tanpa menghilangkan data tahap 1–6', () => {
+    const legacy = JSON.stringify({
+      schemaVersion: 2,
+      project: {
+        judul: 'Api Terakhir di Mercusuar',
+        genre: 'Fantasi',
+        logline: 'Seorang penjaga mercusuar harus menyalakan api terakhir.',
+        tema: 'keberanian melepaskan masa lalu',
+        targetPembaca: 'pembaca fantasi remaja',
+        aturanDunia: 'Setiap mantra menghapus satu ingatan pemakainya.',
+        lokasi: ['Mercusuar Terakhir', 'Kota Garam', ''],
+        characters: [
+          {
+            id: 'k1', nama: 'Nara', peran: 'protagonis', keinginan: 'menjaga mercusuar',
+            kebutuhan: 'melepaskan ingatan', luka: 'kehilangan ibu', kebohongan: 'aku tidak berharga',
+            relasi: '', catatan: '',
+          },
+        ],
+        plotBeats: { klimaks: 'Nara menyalakan api dengan ingatan tentang ibunya.' },
+        outline: [
+          { id: 'bab1', judul: 'Kabut pertama', isi: 'Nara menyalakan api.', content: { doc: null, text: '' } },
+        ],
+        scenes: [
+          {
+            id: 's1', babId: 'bab1', urutan: 1, judul: 'Kabut turun', povCharacterId: 'k1',
+            lokasi: 'Mercusuar Terakhir', tujuan: 'menyalakan api', halangan: 'sumbu basah',
+            hasil: 'api menyala', content: { doc: null, text: 'Kabut turun ke dermaga.' },
+          },
+        ],
+        manuscript: { targetBab1Kata: 5 },
+      },
+      completed: [
+        'dermaga-premis', 'gunung-dunia', 'kota-karakter',
+        'menara-plot', 'hutan-scene', 'perpustakaan-draft',
+      ],
+      updatedAt: '2026-12-21T08:00:00.000Z',
+    })
+    const migrated = importProject(legacy)
+    expect(migrated.schemaVersion).toBe(3)
+    expect(migrated.completed).toHaveLength(6)
+    expect(migrated.project.projectTitle).toBe('Api Terakhir di Mercusuar')
+    expect(migrated.project.characters[0]?.nama).toBe('Nara')
+    expect(migrated.project.plotBeats.klimaks).toContain('ingatan tentang ibunya')
+    expect(migrated.project.scenes[0]?.content.text).toBe('Kabut turun ke dermaga.')
+    expect(migrated.project.manuscript.targetBab1Kata).toBe(5)
+    expect(Object.values(migrated.project.revision.checks)).toEqual(
+      Array(10).fill(false),
+    )
+    expect(migrated.project.exports).toEqual([])
+    expect(migrated.celebrationSeen).toBe(false)
   })
 
   it('memigrasikan data IndexedDB skema 1 saat dibaca', async () => {
@@ -130,7 +182,7 @@ describe('ekspor-impor JSON', () => {
     await closeRepositoryForTests()
 
     const loaded = await getState()
-    expect(loaded.schemaVersion).toBe(2)
+    expect(loaded.schemaVersion).toBe(3)
     expect(loaded.completed).toEqual(['dermaga-premis', 'gunung-dunia'])
     expect(loaded.project.tema).toBe('keberanian')
     expect(loaded.project.characters).toEqual([])
@@ -165,6 +217,30 @@ describe('ekspor-impor JSON', () => {
     expect(restored.project.scenes[0]?.babId).toBe('bab1')
     expect(restored.project.scenes[0]?.content.text).toBe('Kabut turun perlahan.')
     expect(restored.project.manuscript.targetBab1Kata).toBe(300)
+  })
+
+  it('ekspor-impor mempertahankan revisi, riwayat ekspor, judul, dan flag perayaan', () => {
+    const state = createEmptyState()
+    state.project.projectTitle = 'Api Terakhir di Mercusuar'
+    state.project.judul = 'Api Terakhir di Mercusuar'
+    state.project.revision.checks['revisi-1'] = true
+    state.project.revision.notes['revisi-1'] = 'Bunyi lonceng dipindah ke paragraf kedua.'
+    state.project.exports = [
+      { format: 'epub', waktu: '2026-12-21T09:00:00.000Z' },
+      { format: 'html', waktu: '2026-12-21T09:05:00.000Z' },
+    ]
+    state.completed = [
+      'dermaga-premis', 'gunung-dunia', 'kota-karakter', 'menara-plot',
+      'hutan-scene', 'perpustakaan-draft', 'cermin-revisi', 'gerbang-terbit',
+    ]
+    state.celebrationSeen = true
+
+    const restored = importProject(exportProject(state))
+    expect(restored.schemaVersion).toBe(3)
+    expect(restored.project.projectTitle).toBe('Api Terakhir di Mercusuar')
+    expect(restored.project.revision).toEqual(state.project.revision)
+    expect(restored.project.exports).toEqual(state.project.exports)
+    expect(restored.celebrationSeen).toBe(true)
   })
 
   it('memetakan beat label lama dan scene bernomor bab ke outline', () => {

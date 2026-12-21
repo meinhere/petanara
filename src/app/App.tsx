@@ -3,10 +3,14 @@ import { useAppStore } from '../lib/store'
 import { exportProject, importProject } from '../lib/repository'
 import StagePanel from '../features/stage-wizard/StagePanel'
 import StageList2D from '../features/journey-map/StageList2D'
+import ReadingPage from '../features/publish/ReadingPage'
+import PrintView from '../features/publish/PrintView'
+import CelebrationCard from '../components/CelebrationCard'
 import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import {
   BookIcon,
   DownloadIcon,
+  EyeIcon,
   ListIcon,
   MapIcon,
   MenuIcon,
@@ -42,6 +46,9 @@ export default function App() {
   const setMode = useAppStore((state) => state.setMode)
   const editorOpen = useAppStore((state) => state.editorOpen)
   const openEditor = useAppStore((state) => state.openEditor)
+  const readerOpen = useAppStore((state) => state.readerOpen)
+  const openReader = useAppStore((state) => state.openReader)
+  const printOpen = useAppStore((state) => state.printOpen)
   const theme = useAppStore((state) => state.theme)
   const setTheme = useAppStore((state) => state.setTheme)
   const resetDemo = useAppStore((state) => state.resetDemo)
@@ -57,15 +64,21 @@ export default function App() {
     void load()
   }, [load])
 
-  // Hash #editor adalah rute editor: perubahan hash (tautan langsung,
-  // tombol kembali) menyinkronkan layar editor dengan alamat.
+  // Hash adalah rute layar penuh: #editor, #baca, dan #cetak saling
+  // eksklusif dan tidak satu pun me-render Canvas peta.
   useEffect(() => {
     const onHashChange = () => {
       const state = useAppStore.getState()
       if (window.location.hash === '#editor') {
         if (!state.editorOpen) state.openEditor()
-      } else if (state.editorOpen) {
-        state.closeEditor()
+      } else if (window.location.hash === '#baca') {
+        if (!state.readerOpen) state.openReader()
+      } else if (window.location.hash === '#cetak') {
+        if (!state.printOpen) state.openPrint()
+      } else {
+        if (state.editorOpen) state.closeEditor()
+        if (state.readerOpen) state.closeReader()
+        if (state.printOpen) state.closePrint()
       }
     }
     window.addEventListener('hashchange', onHashChange)
@@ -188,6 +201,16 @@ export default function App() {
           type="button"
           className={itemClass}
           onClick={() => {
+            openReader()
+            if (inMenu) closeMenu()
+          }}
+        >
+          <EyeIcon /> Halaman baca
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
             handleExport()
             if (inMenu) closeMenu()
           }}
@@ -236,6 +259,25 @@ export default function App() {
           <MotionControl />
         )}
       </>
+    )
+  }
+
+  const showCelebration =
+    loaded && completedCount >= 8 && !data.celebrationSeen
+
+  if (readerOpen) {
+    return (
+      <div className="app-shell">
+        <ReadingPage />
+      </div>
+    )
+  }
+
+  if (printOpen) {
+    return (
+      <div className="app-shell">
+        <PrintView />
+      </div>
     )
   }
 
@@ -347,6 +389,7 @@ export default function App() {
         )}
 
         <StagePanel />
+        {showCelebration && <CelebrationCard />}
       </main>
     </div>
   )

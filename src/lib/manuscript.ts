@@ -118,6 +118,32 @@ export function chapterOneWordCount(project: ProjectData): number {
   return chapter ? chapterWordCount(project, chapter.id) : 0
 }
 
+/** Teks satu bab outline: isi bab langsung lalu scene-nya berurutan. */
+export function chapterText(project: ProjectData, babId: string): string {
+  const chapter = project.outline.find((item) => item.id === babId)
+  if (!chapter) return ''
+  const parts = [chapter.content.text.trim()]
+  for (const scene of scenesOfChapter(project, babId)) {
+    parts.push(scene.content.text.trim())
+  }
+  return parts.filter(Boolean).join('\n\n')
+}
+
+/** Seluruh teks bab 1, dipakai gerbang revisi dan kutipan mentor. */
+export function chapterOneText(project: ProjectData): string {
+  const chapter = firstChapter(project)
+  return chapter ? chapterText(project, chapter.id) : ''
+}
+
+export function chapterOneHasText(project: ProjectData): boolean {
+  return chapterOneWordCount(project) > 0
+}
+
+/** Judul tampil ekspor: judul tahap 8, lalu judul lama, lalu fallback jujur. */
+export function displayTitle(project: ProjectData): string {
+  return project.projectTitle.trim() || project.judul.trim() || 'Naskah PetaNara'
+}
+
 export function totalWordCount(project: ProjectData): number {
   return manuscriptEntries(project).reduce(
     (total, entry) => total + entryWordCount(entry),
@@ -151,7 +177,7 @@ export function buildManuscriptExport(
   project: ProjectData,
   format: ManuscriptExportFormat,
 ): string {
-  const title = project.judul.trim() || 'Naskah PetaNara'
+  const title = displayTitle(project)
   const lines: string[] = [format === 'md' ? `# ${title}` : title.toUpperCase(), '']
   if (project.outline.length === 0) {
     lines.push('(Naskah masih kosong.)')
@@ -177,9 +203,9 @@ export function buildManuscriptExport(
   return lines.join('\n').trimEnd() + '\n'
 }
 
-/** Nama berkas ekspor dari judul proyek atau ringkasan logline. */
-export function manuscriptFilename(project: ProjectData, format: ManuscriptExportFormat): string {
+function filenameSlug(project: ProjectData): string {
   const source =
+    project.projectTitle.trim() ||
     project.judul.trim() ||
     project.logline.trim().split(/\s+/).slice(0, 6).join(' ') ||
     'naskah-petanara'
@@ -190,5 +216,15 @@ export function manuscriptFilename(project: ProjectData, format: ManuscriptExpor
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60)
-  return `${slug || 'naskah-petanara'}.${format}`
+  return slug || 'naskah-petanara'
+}
+
+/** Nama berkas ekspor dari judul proyek atau ringkasan logline. */
+export function manuscriptFilename(project: ProjectData, format: ManuscriptExportFormat): string {
+  return `${filenameSlug(project)}.${format}`
+}
+
+/** Nama berkas untuk semua format ekspor tahap 8. */
+export function exportFilename(project: ProjectData, extension: string): string {
+  return `${filenameSlug(project)}.${extension}`
 }

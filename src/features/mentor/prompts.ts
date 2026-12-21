@@ -1,9 +1,11 @@
 import type { ProjectState, StageId } from '../../lib/types'
 import {
   chapterNumber,
+  chapterOneText,
   chapterOneWordCount,
   sortedScenes,
 } from '../../lib/manuscript'
+import { revisionCheckedCount } from '../../lib/revision'
 import { getStage, PLOT_BEATS } from '../stage-wizard/stages'
 
 /** Persona mentor di dalam produk; nama final keputusan Sabil 21 Desember 2026. */
@@ -106,8 +108,52 @@ function buildPrompt(
   ].join('\n')
 }
 
+const CHAPTER_ONE_EXCERPT_LIMIT = 1500
+
+/** Kutipan bab 1 untuk prompt revisi; dipotong jujur dengan penanda. */
+export function chapterOneExcerptLines(state: ProjectState): string[] {
+  const text = chapterOneText(state.project).trim()
+  if (!text) {
+    return ['Kutipan bab 1 saya:', '(bab 1 belum berisi teks)']
+  }
+  const excerpt = text.slice(0, CHAPTER_ONE_EXCERPT_LIMIT)
+  const lines = [
+    `Kutipan bab 1 saya (maksimal ${CHAPTER_ONE_EXCERPT_LIMIT} karakter):`,
+    '"""',
+    excerpt,
+    '"""',
+  ]
+  if (text.length > CHAPTER_ONE_EXCERPT_LIMIT) {
+    lines.push(
+      `[Penanda: kutipan terpotong pada ${CHAPTER_ONE_EXCERPT_LIMIT} karakter dari total ${text.length} karakter bab 1.]`,
+    )
+  }
+  return lines
+}
+
+function revisionFocusLines(state: ProjectState): string[] {
+  const checked = revisionCheckedCount(state.project)
+  const notes = Object.entries(state.project.revision.notes)
+    .filter(([, note]) => note.trim())
+    .map(([id, note]) => `- ${id}: ${note.trim()}`)
+  return [
+    `Kemajuan checklist revisi bab 1 saya: ${checked} dari 10 butir tercentang.`,
+    ...(notes.length ? ['Catatan perubahan saya:', ...notes] : []),
+    '',
+    ...chapterOneExcerptLines(state),
+  ]
+}
+
 const STAGE_VARIANTS: Partial<
-  Record<StageId, { id: string; label: string; focus: string[]; tasks: string[] }[]>
+  Record<
+    StageId,
+    {
+      id: string
+      label: string
+      focus: string[] | ((state: ProjectState) => string[])
+      tasks: string[]
+    }[]
+  >
 > = {
   'kota-karakter': [
     {
@@ -223,6 +269,88 @@ const STAGE_VARIANTS: Partial<
       ],
     },
   ],
+  'cermin-revisi': [
+    {
+      id: 'uji-pembuka-bab1',
+      label: 'Uji pembuka bab 1ku',
+      focus: (state) => [
+        'Fokus: uji pembuka bab 1 saya dari sudut pandang pembaca pertama.',
+        ...revisionFocusLines(state),
+      ],
+      tasks: [
+        '1. Di akhir paragraf ketiga, apa yang sudah diketahui pembaca tentang siapa tokohnya, di mana ia berada, dan apa yang tidak beres?',
+        '2. Apa yang membuat pembaca penasaran untuk lanjut, dan di titik mana perhatian pembaca menurun? Sebutkan kalimat atau paragrafnya.',
+        '3. Ajukan maksimal 3 pertanyaan revisi yang bisa saya jawab sendiri. Jangan menuliskan ulang bab saya.',
+      ],
+    },
+    {
+      id: 'dialog-terdengar-sama',
+      label: 'Dialogku terdengar sama?',
+      focus: (state) => [
+        'Fokus: uji apakah suara dialog tokoh-tokoh saya bisa dibedakan.',
+        ...revisionFocusLines(state),
+      ],
+      tasks: [
+        '1. Tandai dialog yang sulit dibedakan penuturnya bila nama penuturnya dihapus; kutip potongan pendeknya sebagai bukti.',
+        '2. Untuk tiap tokoh yang berbicara, sarankan ciri pembeda suara: pilihan kata, panjang kalimat, hal yang ia hindari, atau kebiasaan bicara.',
+        '3. Jangan menulis ulang dialog saya; cukup beri ciri pembeda dan maksimal 3 pertanyaan agar saya merevisinya sendiri.',
+      ],
+    },
+    {
+      id: 'tandai-yang-dipangkas',
+      label: 'Tandai yang perlu dipangkas',
+      focus: (state) => [
+        'Fokus: tandai bagian bab 1 saya yang layak dipangkas atau dipadatkan.',
+        ...revisionFocusLines(state),
+      ],
+      tasks: [
+        '1. Tandai kalimat yang layak dipangkas atau dipadatkan beserta alasannya (berulang, kata pengisi, atau menjelaskan yang sudah ditunjukkan aksi).',
+        '2. Kelompokkan tanda itu dari yang paling berdampak sampai yang paling ringan.',
+        '3. Jangan menulis ulang bab saya; saya yang memutuskan pemangkasannya.',
+      ],
+    },
+  ],
+  'gerbang-terbit': [
+    {
+      id: 'sinopsis-dibagikan',
+      label: 'Sinopsis untuk dibagikan',
+      focus: (state) => [
+        `Judul novel sementara saya: ${orDash(state.project.projectTitle || state.project.judul)}`,
+        'Fokus: susun draf sinopsis satu halaman dari logline dan 8 beat saya.',
+      ],
+      tasks: [
+        '1. Susun draf sinopsis satu halaman (sekitar 300–400 kata) dari logline dan 8 beat saya, dengan alur yang runtut untuk dibaca orang yang belum mengenal cerita ini.',
+        '2. Tandai bagian yang masih kabur atau melompat, agar saya tahu apa yang harus saya perjelas.',
+        '3. Draf ini bahan yang akan saya sunting sendiri; jangan menganggapnya final dan jangan mengubah data proyek saya.',
+      ],
+    },
+    {
+      id: 'blurb-sampul-belakang',
+      label: 'Blurb sampul belakang',
+      focus: (state) => [
+        `Judul novel sementara saya: ${orDash(state.project.projectTitle || state.project.judul)}`,
+        'Fokus: tulis draf blurb sampul belakang yang menjual janji cerita tanpa membocorkan akhir.',
+      ],
+      tasks: [
+        '1. Tulis draf blurb 120–150 kata: tokoh, keinginan, halangan, dan taruhan — tanpa membocorkan klimaks dan resolusi.',
+        '2. Akhiri dengan pertanyaan atau ketegangan yang membuat calon pembaca ingin membuka bab 1.',
+        '3. Beri 2 alternatif kalimat pembuka blurb; saya yang memilih dan menyuntingnya.',
+      ],
+    },
+    {
+      id: 'pertanyaan-pembaca-pertama',
+      label: 'Pertanyaan untuk pembaca pertama',
+      focus: (state) => [
+        'Fokus: siapkan pertanyaan umpan balik untuk pembaca beta berdasarkan bab 1 saya.',
+        ...chapterOneExcerptLines(state),
+      ],
+      tasks: [
+        '1. Buat daftar 8–10 pertanyaan untuk pembaca pertama setelah membaca bab 1: kejelasan pembuka, tokoh yang diingat, momen bosan, momen penasaran, dan keinginan lanjut.',
+        '2. Buat pertanyaan yang mengundang jawaban jujur dan spesifik, bukan sekadar "bagus atau tidak".',
+        '3. Tandai 3 pertanyaan terpenting bila pembaca beta hanya sempat menjawab sedikit.',
+      ],
+    },
+  ],
 }
 
 export function buildMentorPrompt(stageId: StageId, state: ProjectState): string {
@@ -240,8 +368,8 @@ export function buildMentorPrompt(stageId: StageId, state: ProjectState): string
 }
 
 /**
- * Varian prompt siap salin per tahap. Tahap 3–5 punya 3 varian sesuai
- * paket tahap 3–5; tahap lain satu varian umum.
+ * Varian prompt siap salin per tahap. Tahap 3–5 dan 7–8 punya 3 varian;
+ * tahap lain satu varian umum.
  */
 export function mentorVariants(stageId: StageId, state: ProjectState): MentorVariant[] {
   const variants = STAGE_VARIANTS[stageId]
@@ -251,6 +379,11 @@ export function mentorVariants(stageId: StageId, state: ProjectState): MentorVar
   return variants.map((variant) => ({
     id: variant.id,
     label: variant.label,
-    prompt: buildPrompt(stageId, state, variant.focus, variant.tasks),
+    prompt: buildPrompt(
+      stageId,
+      state,
+      typeof variant.focus === 'function' ? variant.focus(state) : variant.focus,
+      variant.tasks,
+    ),
   }))
 }

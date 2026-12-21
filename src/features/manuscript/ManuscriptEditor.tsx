@@ -13,6 +13,7 @@ import {
   type ManuscriptEntry,
 } from '../../lib/manuscript'
 import type { RichTextDocument } from '../../lib/types'
+import { downloadText } from '../publish/download'
 import {
   BackIcon,
   BookIcon,
@@ -22,16 +23,6 @@ import {
   PlusIcon,
   TrashIcon,
 } from '../../components/icons'
-
-function downloadText(filename: string, text: string, type: string) {
-  const blob = new Blob([text], { type })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
 
 function EditorPane({ entry }: { entry: ManuscriptEntry }) {
   const updateEntryContent = useAppStore((state) => state.updateEntryContent)
@@ -201,6 +192,7 @@ export default function ManuscriptEditor() {
   const loaded = useAppStore((state) => state.loaded)
   const editorEntryId = useAppStore((state) => state.editorEntryId)
   const closeEditor = useAppStore((state) => state.closeEditor)
+  const recordExport = useAppStore((state) => state.recordExport)
   const addOutlineChapter = useAppStore((state) => state.addOutlineChapter)
   const removeOutlineChapter = useAppStore((state) => state.removeOutlineChapter)
   const selectStage = useAppStore((state) => state.selectStage)
@@ -228,6 +220,8 @@ export default function ManuscriptEditor() {
       buildManuscriptExport(data.project, format),
       format === 'md' ? 'text/markdown' : 'text/plain',
     )
+    // Ekspor dari editor juga peristiwa ekspor tahap 8.
+    recordExport(format)
   }
 
   if (!loaded) {

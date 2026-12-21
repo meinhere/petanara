@@ -172,9 +172,51 @@ describe('aturan penyelesaian tahap', () => {
     expect(canComplete(stage, base)).toBe(true)
   })
 
-  it('tahap pratinjau 7–8 tidak bisa diselesaikan dari wizard', () => {
-    expect(canComplete(getStage('cermin-revisi'), project())).toBe(false)
-    expect(canComplete(getStage('gerbang-terbit'), project())).toBe(false)
+  it('tahap 7 terhalang gerbang teks kosong walau semua butir tercentang', () => {
+    const stage = getStage('cermin-revisi')
+    const checked = project()
+    for (const id of Object.keys(checked.revision.checks) as (keyof typeof checked.revision.checks)[]) {
+      checked.revision.checks[id] = true
+    }
+    expect(missingRequirements(stage, checked)).toEqual([
+      'bab 1 sudah berisi teks',
+      '10 dari 10 butir checklist revisi tercentang',
+    ])
+    expect(canComplete(stage, checked)).toBe(false)
+  })
+
+  it('tahap 7 selesai bila bab 1 berisi dan 10 dari 10 butir tercentang', () => {
+    const stage = getStage('cermin-revisi')
+    const data = project({
+      outline: [
+        {
+          id: 'bab1', judul: 'Kabut pertama', isi: '',
+          content: { doc: null, text: 'Kabut turun ke dermaga sebelum fajar.' },
+        },
+      ],
+    })
+    expect(missingRequirements(stage, data)).toEqual([
+      '10 dari 10 butir checklist revisi tercentang',
+    ])
+    for (const id of Object.keys(data.revision.checks) as (keyof typeof data.revision.checks)[]) {
+      data.revision.checks[id] = true
+    }
+    data.revision.checks['revisi-10'] = false
+    expect(canComplete(stage, data)).toBe(false)
+    data.revision.checks['revisi-10'] = true
+    expect(canComplete(stage, data)).toBe(true)
+  })
+
+  it('tahap 8 selesai bila minimal satu ekspor tercatat', () => {
+    const stage = getStage('gerbang-terbit')
+    expect(missingRequirements(stage, project())).toEqual([
+      'minimal 1 ekspor naskah berhasil',
+    ])
+    const exported = project({
+      exports: [{ format: 'epub', waktu: '2026-12-21T09:00:00.000Z' }],
+    })
+    expect(missingRequirements(stage, exported)).toEqual([])
+    expect(canComplete(stage, exported)).toBe(true)
   })
 })
 

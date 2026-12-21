@@ -45,8 +45,12 @@ test('alur emas 2D: tahap 1 selesai, tahap 2 terbuka, progress bertahan setelah 
 })
 
 test('peta 3D termuat dengan delapan label lokasi', async ({ page }) => {
+  // WebGL perangkat lunak lambat saat dua worker berjalan bersamaan;
+  // beri waktu muat lebih panjang tanpa mengubah isi assertion.
+  test.setTimeout(120_000)
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Mulai perjalanan' })).toBeVisible()
+  await expect(page.locator('canvas')).toBeVisible({ timeout: 30_000 })
   for (const name of [
     'Dermaga Premis',
     'Gunung Dunia',
@@ -57,9 +61,10 @@ test('peta 3D termuat dengan delapan label lokasi', async ({ page }) => {
     'Cermin Revisi',
     'Gerbang Terbit',
   ]) {
-    await expect(page.getByRole('button', { name: new RegExp(name) }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: new RegExp(name) }).first()).toBeVisible({
+      timeout: 30_000,
+    })
   }
-  await expect(page.locator('canvas')).toBeVisible()
 })
 
 test('zoom in/out: klik tempat membuka panel, klik lagi menutup dan kamera pulang', async ({
@@ -94,9 +99,11 @@ test('zoom in/out: klik tempat membuka panel, klik lagi menutup dan kamera pulan
   await expect(page.getByRole('heading', { name: 'Dermaga Premis' })).toBeHidden()
 })
 
-test('alur emas 0/8 ke 6/8: tahap 3–5, editor naskah, dan target bab 1', async ({
+test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', async ({
   page,
 }) => {
+  // Alur 8 tahap penuh di emulasi HP lebih lama dari batas bawaan 60 detik.
+  test.setTimeout(180_000)
   await page.goto('/')
   await page.getByRole('button', { name: 'Pakai mode 2D' }).click()
   await page.getByRole('button', { name: /Tahap 1 dari 8: Dermaga Premis/ }).click()
@@ -217,6 +224,115 @@ test('alur emas 0/8 ke 6/8: tahap 3–5, editor naskah, dan target bab 1', async
   await expect(page.getByText(/7 dari 5 kata/)).toBeVisible()
   await page.getByRole('button', { name: /Selesaikan & lanjut ke Cermin Revisi/ }).click()
   await expect(page.getByText('6 dari 8 tahap')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Cermin Revisi' })).toBeVisible()
+
+  // Tahap 7: centang 10 butir revisi bab 1 + satu catatan perubahan.
+  const revisionItems = [
+    'Pembuka langsung menarik: pembaca tahu siapa, di mana, dan ada yang tidak beres dalam halaman pertama',
+    'Konflik atau pertanyaan utama bab muncul sebelum bab berakhir',
+    'Akhir bab membuat pembaca ingin lanjut (pertanyaan terbuka atau taruhan naik)',
+    'Setiap scene mengubah sesuatu — tidak ada scene yang bisa dihapus tanpa akibat',
+    'Keinginan protagonis terlihat dari tindakannya, bukan hanya diceritakan',
+    'Dialog tiap karakter tetap bisa dibedakan bila nama penuturnya dihapus',
+    'Antagonis atau halangan terasa nyata di bab ini',
+    'Kalimat berulang dan kata pengisi sudah dipangkas',
+    'Adegan penting ditunjukkan lewat aksi dan detail, bukan diringkas',
+    'Tidak ada lompatan sudut pandang yang membingungkan',
+  ]
+  for (const item of revisionItems) {
+    await page.getByRole('checkbox', { name: item }).check()
+  }
+  await page
+    .getByLabel(/Catatan revisi: Pembuka langsung menarik/)
+    .fill('Bunyi lonceng dipindah ke paragraf kedua.')
+  await expect(page.getByText('10 dari 10', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Gerbang Terbit/ }).click()
+  await expect(page.getByText('7 dari 8 tahap')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Gerbang Terbit' })).toBeVisible()
+
+  // Tahap 8: judul novel, tampilan cetak PDF, EPUB, DOCX, halaman baca.
+  await page.getByLabel(/Judul novel \(sementara\)/).fill('Api Terakhir di Mercusuar')
+
+  await page.getByRole('button', { name: 'Ekspor PDF' }).click()
+  await expect(page.getByRole('heading', { name: 'Api Terakhir di Mercusuar' })).toBeVisible()
+  await expect(page.getByText('Kabut turun ke dermaga sebelum fajar menyingsing.')).toBeVisible()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByRole('button', { name: /Cetak \/ simpan PDF/ })).toBeHidden()
+  await expect(page.getByText('Bab 1 — Kabut pertama')).toBeVisible()
+  const pdf = await page.pdf({ format: 'A4', printBackground: true })
+  expect(pdf.subarray(0, 4).toString()).toBe('%PDF')
+  await page.emulateMedia({ media: 'screen' })
+  await page.getByRole('button', { name: 'Kembali ke peta' }).click()
+  await page.getByRole('button', { name: /Tahap 8 dari 8: Gerbang Terbit/ }).first().click()
+  await expect(page.getByRole('heading', { name: 'Gerbang Terbit' })).toBeVisible()
+
+  const downloadBytes = async (buttonName: string) => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: buttonName }).click(),
+    ])
+    const stream = await download.createReadStream()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for await (const chunk of stream) {
+      const bytes = chunk as Uint8Array
+      chunks.push(bytes)
+      total += bytes.length
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.length
+    }
+    return { bytes: merged, filename: download.suggestedFilename() }
+  }
+
+  const epub = await downloadBytes('Ekspor EPUB')
+  expect(epub.filename).toBe('api-terakhir-di-mercusuar.epub')
+  expect(new TextDecoder().decode(epub.bytes.subarray(0, 2))).toBe('PK')
+  const docx = await downloadBytes('Ekspor DOCX')
+  expect(docx.filename).toBe('api-terakhir-di-mercusuar.docx')
+  expect(new TextDecoder().decode(docx.bytes.subarray(0, 2))).toBe('PK')
+
+  const history = page.getByLabel('Riwayat ekspor')
+  await expect(history.getByText('EPUB')).toBeVisible()
+  await expect(history.getByText('DOCX')).toBeVisible()
+  await expect(history.getByText('Markdown')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Lihat halaman baca' }).click()
+  await expect(page.getByRole('heading', { name: 'Halaman baca' })).toBeVisible()
+  await expect(page.getByText('Kabut turun ke dermaga sebelum fajar menyingsing.')).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Kembali ke peta' }).click()
+  await page.getByRole('button', { name: /Tahap 8 dari 8: Gerbang Terbit/ }).first().click()
+
+  await page.getByRole('button', { name: 'Selesaikan tahap ini' }).click()
+  await expect(page.getByRole('banner').getByText('8 dari 8 tahap')).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: /Perjalananmu tuntas — bab 1 siap dibagikan/ }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Unduh naskah' })).toBeVisible()
+  await page.getByRole('button', { name: 'Tutup perayaan' }).click()
+  await expect(
+    page.getByRole('heading', { name: /Perjalananmu tuntas/ }),
+  ).toBeHidden()
+
+  // Reload: 8/8, centang revisi, catatan, dan riwayat ekspor bertahan;
+  // perayaan tidak muncul lagi.
+  await page.waitForTimeout(800)
+  await page.reload()
+  await expect(page.getByRole('banner').getByText('8 dari 8 tahap')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Perjalananmu tuntas/ })).toBeHidden()
+  await page.getByRole('button', { name: /Tahap 7 dari 8: Cermin Revisi/ }).first().click()
+  await expect(page.getByRole('checkbox', { name: revisionItems[0] })).toBeChecked()
+  await expect(page.getByLabel(/Catatan revisi: Pembuka langsung menarik/)).toHaveValue(
+    'Bunyi lonceng dipindah ke paragraf kedua.',
+  )
+  // Di HP panel bawah menutupi daftar tahap; tutup dulu seperti pengguna nyata.
+  await page.getByRole('button', { name: 'Tutup panel tahap' }).click()
+  await page.getByRole('button', { name: /Tahap 8 dari 8: Gerbang Terbit/ }).first().click()
+  await expect(page.getByLabel('Riwayat ekspor').getByText('EPUB')).toBeVisible()
 })
 
 test('rute editor tidak memuat chunk three.js dan tidak me-render Canvas', async ({
@@ -230,4 +346,25 @@ test('rute editor tidak memuat chunk three.js dan tidak me-render Canvas', async
   expect(requested.some((url) => url.includes('ManuscriptEditor-'))).toBe(true)
   expect(requested.some((url) => url.includes('three-'))).toBe(false)
   expect(requested.some((url) => url.includes('JourneyMap-'))).toBe(false)
+})
+
+test('rute baca dan cetak tidak memuat chunk three.js dan tidak me-render Canvas', async ({
+  page,
+}) => {
+  const requested: string[] = []
+  page.on('request', (request) => requested.push(request.url()))
+
+  await page.goto('/#baca')
+  await expect(page.getByRole('heading', { name: 'Halaman baca' })).toBeVisible()
+  await expect(page.getByText(/hanya bekerja di perangkat ini/)).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+
+  await page.goto('/#cetak')
+  await expect(page.getByRole('heading', { name: 'Naskah PetaNara' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Cetak \/ simpan PDF/ })).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+
+  expect(requested.some((url) => url.includes('three-'))).toBe(false)
+  expect(requested.some((url) => url.includes('JourneyMap-'))).toBe(false)
+  expect(requested.some((url) => url.includes('ManuscriptEditor-'))).toBe(false)
 })

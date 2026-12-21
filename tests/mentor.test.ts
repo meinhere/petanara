@@ -88,3 +88,63 @@ describe('prompt mentor tahap 3–5', () => {
     expect(mentorVariants('dermaga-premis', state)).toHaveLength(1)
   })
 })
+
+describe('prompt mentor tahap 7–8', () => {
+  function stateWithChapterOne(text: string) {
+    const state = createEmptyState()
+    state.project.projectTitle = 'Api Terakhir di Mercusuar'
+    state.project.logline = 'Seorang penjaga mercusuar harus menyalakan api terakhir.'
+    state.project.plotBeats.klimaks = 'Nara menyalakan api dengan ingatan tentang ibunya.'
+    state.project.outline = [
+      { id: 'bab1', judul: 'Kabut pertama', isi: 'Nara menyalakan api.', content: { doc: null, text } },
+    ]
+    return state
+  }
+
+  it('tahap 7 punya 3 varian terisi kutipan bab 1 dan berpagar tidak menulis ulang', () => {
+    const state = stateWithChapterOne(
+      'Kabut turun ke dermaga. "Api harus menyala," kata Nara. "Belum waktunya," jawab Penjaga Lama.',
+    )
+    state.project.revision.checks['revisi-1'] = true
+    const variants = mentorVariants('cermin-revisi', state)
+    expect(variants.map((variant) => variant.label)).toEqual([
+      'Uji pembuka bab 1ku',
+      'Dialogku terdengar sama?',
+      'Tandai yang perlu dipangkas',
+    ])
+    for (const variant of variants) {
+      expect(variant.prompt).toContain('Kabut turun ke dermaga.')
+      expect(variant.prompt).toContain('1 dari 10 butir tercentang')
+      expect(variant.prompt).toContain('Jangan menuliskan bab atau scene untuk saya')
+    }
+    expect(variants[0]?.prompt).toContain('paragraf ketiga')
+    expect(variants[0]?.prompt).toContain('perhatian pembaca menurun')
+    expect(variants[1]?.prompt).toContain('Jangan menulis ulang dialog saya')
+    expect(variants[2]?.prompt).toContain('Jangan menulis ulang bab saya')
+  })
+
+  it('kutipan bab 1 tahap 7 terpotong pada 1500 karakter dengan penanda', () => {
+    const state = stateWithChapterOne(`${'a'.repeat(1600)}EKOR-UNIK`)
+    const prompt = mentorVariants('cermin-revisi', state)[0]!.prompt
+    expect(prompt).toContain('kutipan terpotong pada 1500 karakter')
+    expect(prompt).not.toContain('EKOR-UNIK')
+  })
+
+  it('tahap 8 punya 3 varian terisi judul, logline, beat, dan bab 1', () => {
+    const state = stateWithChapterOne('Kabut turun ke dermaga sebelum fajar menyingsing.')
+    const variants = mentorVariants('gerbang-terbit', state)
+    expect(variants.map((variant) => variant.label)).toEqual([
+      'Sinopsis untuk dibagikan',
+      'Blurb sampul belakang',
+      'Pertanyaan untuk pembaca pertama',
+    ])
+    expect(variants[0]?.prompt).toContain('Api Terakhir di Mercusuar')
+    expect(variants[0]?.prompt).toContain('Seorang penjaga mercusuar')
+    expect(variants[0]?.prompt).toContain('Klimaks: Nara menyalakan api')
+    expect(variants[0]?.prompt).toContain('satu halaman')
+    expect(variants[1]?.prompt).toContain('120–150 kata')
+    expect(variants[1]?.prompt).toContain('tanpa membocorkan klimaks dan resolusi')
+    expect(variants[2]?.prompt).toContain('Kabut turun ke dermaga sebelum fajar')
+    expect(variants[2]?.prompt).toContain('pembaca beta')
+  })
+})

@@ -93,8 +93,58 @@ export interface ManuscriptData {
   targetBab1Kata: number
 }
 
+export type RevisionItemId =
+  | 'revisi-1'
+  | 'revisi-2'
+  | 'revisi-3'
+  | 'revisi-4'
+  | 'revisi-5'
+  | 'revisi-6'
+  | 'revisi-7'
+  | 'revisi-8'
+  | 'revisi-9'
+  | 'revisi-10'
+
+export const REVISION_ITEM_IDS: RevisionItemId[] = [
+  'revisi-1',
+  'revisi-2',
+  'revisi-3',
+  'revisi-4',
+  'revisi-5',
+  'revisi-6',
+  'revisi-7',
+  'revisi-8',
+  'revisi-9',
+  'revisi-10',
+]
+
+export interface RevisionData {
+  checks: Record<RevisionItemId, boolean>
+  notes: Record<RevisionItemId, string>
+}
+
+export function createEmptyRevision(): RevisionData {
+  const checks = {} as Record<RevisionItemId, boolean>
+  const notes = {} as Record<RevisionItemId, string>
+  for (const id of REVISION_ITEM_IDS) {
+    checks[id] = false
+    notes[id] = ''
+  }
+  return { checks, notes }
+}
+
+export type ExportFormat = 'pdf' | 'epub' | 'docx' | 'md' | 'txt' | 'html'
+
+export interface ExportEvent {
+  format: ExportFormat
+  /** Waktu ekspor dalam ISO 8601. */
+  waktu: string
+}
+
 export interface ProjectData {
   judul: string
+  /** Judul novel sementara dari tahap 8; sumber judul ekspor. */
+  projectTitle: string
   genre: string
   logline: string
   tema: string
@@ -106,12 +156,16 @@ export interface ProjectData {
   outline: OutlineChapter[]
   scenes: SceneCard[]
   manuscript: ManuscriptData
+  revision: RevisionData
+  exports: ExportEvent[]
 }
 
 export interface ProjectState {
-  schemaVersion: 2
+  schemaVersion: 3
   project: ProjectData
   completed: StageId[]
+  /** Kartu perayaan 8/8 hanya ditampilkan sekali. */
+  celebrationSeen: boolean
   updatedAt: string
 }
 
@@ -130,6 +184,7 @@ export function createEmptyPlotBeats(): PlotBeats {
 
 export const EMPTY_PROJECT: ProjectData = {
   judul: '',
+  projectTitle: '',
   genre: '',
   logline: '',
   tema: '',
@@ -141,19 +196,24 @@ export const EMPTY_PROJECT: ProjectData = {
   outline: [],
   scenes: [],
   manuscript: { targetBab1Kata: 500 },
+  revision: createEmptyRevision(),
+  exports: [],
 }
 
 export function createEmptyState(): ProjectState {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     project: {
       ...EMPTY_PROJECT,
       lokasi: [...EMPTY_PROJECT.lokasi],
       plotBeats: createEmptyPlotBeats(),
       outline: [],
       manuscript: { targetBab1Kata: 500 },
+      revision: createEmptyRevision(),
+      exports: [],
     },
     completed: [],
+    celebrationSeen: false,
     updatedAt: new Date().toISOString(),
   }
 }

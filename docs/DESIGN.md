@@ -152,6 +152,8 @@ Mengikuti disiplin Emil Kowalski: gerak hanya bila menjelaskan, mengorientasikan
 - **Aplikasi peta (Experience→Operate):** peta memenuhi layar, chrome minimal (judul proyek, progress "3 dari 8 tahap", tombol mode 2D, ekspor).
 - **Editor (Operate/Read):** peta hilang total; kertas dan kata-kata saja.
 - **Wiki publik (Read):** tata letak editorial tenang, peta 2D di atas, entri saling bertaut; tanpa elemen aplikasi (tidak ada tombol edit).
+- **Halaman baca & cetak (Read, amandemen tahap 7–8):** halaman baca memakai kartu perkamen yang sama dengan aplikasi — halaman judul, ringkasan story bible, lalu bab-bab Crimson Pro; catatan jujur bahwa tautan #baca hanya bekerja di perangkat ini selalu terlihat. Tampilan cetak adalah kertas A4 polos: halaman judul, bab mulai di halaman baru, tanpa chrome aplikasi.
+- **Perayaan 8/8:** kartu perkamen di atas peta dengan partikel emas CSS sederhana; partikel mati saat gerakan pulau mati atau `prefers-reduced-motion`, dan kartu hanya tampil sekali (flag tersimpan).
 
 ## 10. Anti-slop gate (diperiksa sebelum rilis)
 

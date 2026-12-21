@@ -1146,6 +1146,358 @@ textarea.input {
   transition: width 240ms ease-out;
 }
 
+/* Checklist revisi tahap 7: target sentuh besar, catatan di bawah butirnya. */
+.revision-group {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.revision-items {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.revision-item {
+  display: grid;
+  gap: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-soft);
+  padding: var(--space-3);
+}
+
+.revision-item-done {
+  border-color: var(--forest);
+}
+
+.revision-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.revision-check input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin-top: 1px;
+  accent-color: var(--forest);
+}
+
+.revision-check input:disabled {
+  cursor: not-allowed;
+}
+
+.revision-item-done .revision-check span {
+  color: var(--muted);
+}
+
+.revision-note-field label {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+/* ---------- Gerbang Terbit: ekspor, halaman baca, cetak ---------- */
+
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2);
+}
+
+.export-feedback {
+  color: var(--forest);
+  font-weight: 600;
+  margin: var(--space-2) 0 0;
+}
+
+.export-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.export-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--surface-soft);
+  padding: 10px 12px;
+  font-size: var(--text-small);
+}
+
+.export-history span {
+  font-weight: 700;
+}
+
+.export-history time {
+  color: var(--muted);
+}
+
+.reading-shell,
+.print-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.reading-header,
+.print-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.reading-heading {
+  flex: 1;
+  min-width: 180px;
+}
+
+.reading-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-4) var(--space-6, 48px);
+}
+
+.reading-note {
+  max-width: 760px;
+  margin: 0 auto var(--space-4);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.reading-article {
+  max-width: 760px;
+  margin: 0 auto;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.reading-title-page {
+  min-height: 52vh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-lift);
+  padding: var(--space-6, 48px) var(--space-5);
+}
+
+.reading-kicker {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+}
+
+.reading-title-page h2,
+.print-title-page h1 {
+  font-family: var(--font-editorial);
+  font-size: clamp(2.2rem, 7vw, 3.8rem);
+  line-height: 1.08;
+  margin: var(--space-3) 0;
+}
+
+.reading-logline {
+  font-family: var(--font-manuscript);
+  font-size: 1.25rem;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+
+.reading-bible,
+.reading-chapter {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
+  padding: var(--space-5);
+}
+
+.reading-bible h2,
+.reading-chapter h2,
+.print-chapter h2 {
+  font-family: var(--font-editorial);
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 0 0 var(--space-3);
+}
+
+.reading-bible h3,
+.reading-chapter h3,
+.print-chapter h3 {
+  font-family: var(--font-editorial);
+  font-size: 1.25rem;
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.reading-article p,
+.reading-article li,
+.print-document p,
+.print-document li {
+  font-family: var(--font-manuscript);
+  font-size: 1.125rem;
+  line-height: 1.75;
+}
+
+.reading-article p,
+.print-document p {
+  margin: 0 0 1em;
+  text-align: justify;
+}
+
+.reading-article ul {
+  margin: 0 0 1em;
+  padding-left: 1.2rem;
+}
+
+.print-toolbar-note {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.print-document {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: min(820px, calc(100% - 32px));
+  margin: var(--space-5) auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lift);
+  padding: clamp(24px, 6vw, 64px);
+}
+
+.print-title-page {
+  min-height: 62vh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+
+.print-theme {
+  color: var(--muted);
+}
+
+/* ---------- Perayaan 8/8 ---------- */
+
+.celebration-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(8, 63, 74, 0.42);
+}
+
+.celebration-particles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.celebration-particles span {
+  position: absolute;
+  top: -16px;
+  border-radius: 50%;
+  background: var(--gold);
+  opacity: 0.85;
+  animation: celebration-fall 3.8s linear infinite;
+}
+
+@keyframes celebration-fall {
+  from {
+    transform: translateY(0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  to {
+    transform: translateY(110vh) rotate(320deg);
+    opacity: 0.15;
+  }
+}
+
+.celebration-card {
+  position: relative;
+  width: min(560px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-lift);
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.celebration-card h2 {
+  font-family: var(--font-editorial);
+  font-size: 1.9rem;
+  line-height: 1.25;
+  margin: var(--space-2) 0 var(--space-3);
+  outline: none;
+}
+
+.celebration-card p {
+  line-height: 1.6;
+}
+
+.celebration-close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+
+.celebration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.celebration-confirm {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.celebration-confirm p {
+  margin: 0;
+  font-weight: 600;
+}
+
 /* ---------- Editor naskah ---------- */
 
 .editor-shell {
@@ -1620,11 +1972,88 @@ textarea.input {
 
 @media (prefers-reduced-motion: reduce) {
   .stage-panel,
-  .stamp {
+  .stamp,
+  .celebration-particles span {
     animation: none;
   }
 
   .btn {
     transition: none;
+  }
+}
+
+/* ---------- Cetak PDF ---------- */
+
+@page {
+  size: A4;
+  margin: 2cm;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto;
+  }
+
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .app-shell {
+    height: auto;
+    overflow: visible;
+  }
+
+  .print-toolbar,
+  .celebration-overlay {
+    display: none !important;
+  }
+
+  .print-shell {
+    display: block;
+    overflow: visible;
+    background: #ffffff;
+  }
+
+  .print-document {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+    background: #ffffff;
+  }
+
+  .print-title-page {
+    min-height: auto;
+    padding-top: 6cm;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-title-page h1 {
+    font-size: 28pt;
+  }
+
+  .print-chapter + .print-chapter {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .print-chapter h2 {
+    font-size: 20pt;
+  }
+
+  .print-chapter h3 {
+    font-size: 14pt;
+  }
+
+  .print-document p,
+  .print-document li {
+    font-size: 12pt;
+    line-height: 1.7;
   }
 }

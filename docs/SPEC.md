@@ -1,6 +1,6 @@
 # Spec: PetaNara — Website 3D Proses Pembuatan Novel Fiksi — V1
 
-Status: **disetujui Sabil pada 21 Desember 2026** ("Setujui spec, lanjut prototipe peta 3D") — implementasi berjalan di repo produksi. Nama produk **PetaNara** dan persona mentor **Nara** dikunci final oleh Sabil pada 21 Desember 2026 (Open Questions 1–2 terjawab); aset 3D prosedural.
+Status: **disetujui Sabil pada 21 Desember 2026** ("Setujui spec, lanjut prototipe peta 3D") — implementasi berjalan di repo produksi. Nama produk **PetaNara** dan persona mentor **Nara** dikunci final oleh Sabil pada 21 Desember 2026 (Open Questions 1–2 terjawab); aset 3D prosedural. Tahap 7 Cermin Revisi dan tahap 8 Gerbang Terbit terimplementasi 21 Desember 2026: checklist revisi bab 1 (10 butir, gerbang teks), pusat ekspor PDF/EPUB/DOCX/Markdown/teks/halaman baca HTML, rute #baca dan #cetak tanpa three.js, perayaan 8/8 sekali tampil, dan skema data v3 dengan migrasi dari v1–v2.
 Tanggal: 21 Desember 2026
 Nama: **PetaNara** (peta + nara) — final. Mentor di dalam produk: **Nara** — final.
 Blueprint asal: `blueprint-website-novel-3d.md`
@@ -46,7 +46,7 @@ Urutan bangun: `project-core` → `journey-map` → `stage-wizard` → `story-bi
 - **State:** Zustand (state aplikasi), TanStack Query hanya bila backend V2 masuk.
 - **Editor:** TipTap (rich text, autosave, hitung kata).
 - **Penyimpanan:** IndexedDB (via `idb` atau Dexie — pilih satu saat scaffold, catat alasannya).
-- **Ekspor:** pustaka ekspor sisi-klien untuk PDF/EPUB/Word (pilih saat modul `publish-export`, utamakan yang ringan dan terawat).
+- **Ekspor:** tanpa dependensi baru — PDF lewat tampilan cetak + `window.print()`, EPUB 3 dan DOCX dibangun manual dengan penulis ZIP store-only sendiri (`src/lib/zip.ts`, CRC32 + central directory), Markdown/teks dari model naskah, dan halaman baca sebagai satu berkas HTML mandiri.
 - **Backend V2 (bukan V1):** Laravel API + Sanctum + PostgreSQL, pola ArenaKu/LaundryKu.
 - **Testing:** Vitest + Testing Library (unit/komponen), Playwright (alur utama di browser nyata).
 
@@ -158,9 +158,9 @@ Setiap tahap: tujuan satu kalimat, 3–7 pertanyaan terpandu, satu contoh isian 
 - Kontrak V2 (didokumentasikan sekarang, dibangun nanti): endpoint mentor menerima `{stage, projectContext, question}` dan mengembalikan saran terstruktur; BYOK didahulukan.
 
 ### FR-7 `publish-export`
-- Ekspor naskah ke PDF dan Word (EPUB bila pustaka ringan tersedia) dari data lokal.
-- Wiki publik read-only: halaman per entri story bible + peta 2D, dibagikan sebagai file/ tautan statis di V1 (hosting wiki terpusat adalah V2).
-- Acceptance: ekspor PDF bab 1 terbuka rapi di pembaca PDF HP; wiki menampilkan karakter dan lokasi proyek contoh.
+- Ekspor naskah ke PDF (tampilan cetak), EPUB 3, DOCX, Markdown, dan teks dari data lokal; setiap ekspor berhasil tercatat sebagai peristiwa `{format, waktu}` dan riwayatnya tampil di panel Gerbang Terbit.
+- Halaman baca read-only: rute #baca menampilkan halaman judul, ringkasan story bible (logline, tema, aturan dunia, lokasi, karakter), dan bab-bab berurutan tanpa Canvas; tautan #baca hanya bekerja di perangkat ini karena data lokal, sedangkan berkas HTML mandiri adalah artefak yang bisa dibagikan.
+- Acceptance: ekspor PDF bab 1 terbuka rapi di pembaca PDF HP; EPUB/DOCX terbukti ZIP valid dengan XML well-formed; halaman baca menampilkan karakter, lokasi, dan teks bab proyek.
 
 ## Non-Functional Requirements
 

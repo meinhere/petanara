@@ -11,8 +11,10 @@ import {
 import { useAppStore } from '../../lib/store'
 import MentorCard from '../mentor/MentorCard'
 import {
+  StageEightFields,
   StageFiveFields,
   StageFourFields,
+  StageSevenFields,
   StageSixFields,
   StageThreeFields,
 } from './StageFields'
@@ -216,6 +218,10 @@ export default function StagePanel() {
               <StageFourFields />
             ) : stage.id === 'hutan-scene' ? (
               <StageFiveFields />
+            ) : stage.id === 'cermin-revisi' ? (
+              <StageSevenFields />
+            ) : stage.id === 'gerbang-terbit' ? (
+              <StageEightFields />
             ) : (
               <StageSixFields />
             )}
