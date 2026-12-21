@@ -664,9 +664,14 @@ function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
       const y = THREE.MathUtils.clamp(rawY, 8, maxY)
       rects.push({ el, x, y, w, h, maxY })
     }
-    // Pisahkan label yang saling menempel dengan menggeser yang di bawah.
+    // Pisahkan label yang saling menempel: label bawah digeser utuh ke atas
+    // label atas bila ruangnya cukup, selain itu ke bawahnya; bila arah
+    // vertikal mentok (mis. terjepit kartu pembuka), geser mendatar menjauhi
+    // pusat label atas. Cukup banyak lintasan agar rantai label rapat
+    // (Gunung Dunia/Hutan Scene/Perpustakaan) terurai tuntas.
     rects.sort((a, b) => a.y - b.y)
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 10; pass++) {
+      let moved = false
       for (let i = 0; i < rects.length; i++) {
         for (let j = i + 1; j < rects.length; j++) {
           const a = rects[i]
@@ -674,14 +679,27 @@ function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
           if (!a || !b) continue
           const overlapX = a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4
           const overlapY = a.y < b.y + b.h + 4 && b.y < a.y + a.h + 4
-          if (overlapX && overlapY) {
-            // Geser ke arah yang masih punya ruang: ke atas bila muat,
-            // selain itu ke bawah sampai batas jepitnya.
-            const up = b.y - (a.h + 6)
-            b.y = up >= 8 ? up : Math.min(b.y + a.h + 6, b.maxY)
+          if (!overlapX || !overlapY) continue
+          moved = true
+          const above = a.y - b.h - 6
+          const below = a.y + a.h + 6
+          if (above >= 8) {
+            b.y = above
+          } else if (below <= b.maxY) {
+            b.y = below
+          } else {
+            const dir = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1
+            const need = dir > 0 ? a.x + a.w + 6 - b.x : b.x + b.w + 6 - a.x
+            b.x = THREE.MathUtils.clamp(
+              b.x + dir * Math.max(need, 0),
+              8,
+              Math.max(8, size.width - b.w - 8),
+            )
+            b.y = THREE.MathUtils.clamp(b.y, 8, b.maxY)
           }
         }
       }
+      if (!moved) break
     }
     for (const rect of rects) {
       rect.el.style.opacity = '1'
