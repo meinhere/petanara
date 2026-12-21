@@ -920,6 +920,66 @@ textarea.input {
   margin: 0;
 }
 
+/* Navigasi tahap sebelumnya/sesudahnya di kaki panel: selalu terlihat
+   karena kaki panel tidak ikut menggulir bersama isi. */
+.stage-nav {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--line);
+}
+
+.stage-nav-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 12px;
+}
+
+.stage-nav-next {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.stage-nav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.stage-nav-label {
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stage-nav-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-nav-next .stage-nav-text {
+  align-items: flex-end;
+}
+
+.stage-nav-lock {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
 .stamp {
   position: absolute;
   top: 96px;
@@ -2296,6 +2356,12 @@ textarea.input {
     border-radius: 999px;
     background: var(--line);
     margin: 8px auto 0;
+  }
+
+  /* Kaki panel menempel di tepi bawah layar: beri ruang aman agar
+     tombol navigasi tahap tetap mudah dijangkau jempol. */
+  .stage-panel-foot {
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   }
 
   .opening-card {

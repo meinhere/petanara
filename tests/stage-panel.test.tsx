@@ -51,6 +51,83 @@ describe('panel tahap 1', () => {
   })
 })
 
+describe('navigasi antar-tahap', () => {
+  beforeEach(() => {
+    seedPanel()
+  })
+
+  it('tahap 1: tombol sebelumnya nonaktif, sesudahnya menuju Gunung Dunia', async () => {
+    const user = userEvent.setup()
+    render(<StagePanel />)
+    const prev = screen.getByRole('button', { name: /Tahap sebelumnya/ })
+    expect(prev).toBeDisabled()
+    expect(prev).toHaveTextContent('Awal perjalanan')
+    const next = screen.getByRole('button', {
+      name: 'Ke tahap sesudahnya: Gunung Dunia (terkunci)',
+    })
+    expect(next).toBeEnabled()
+    await user.click(next)
+    const state = useAppStore.getState()
+    expect(state.selectedStageId).toBe('gunung-dunia')
+    expect(state.panelOpen).toBe(true)
+    expect(state.focusRequest.target).toBe('gunung-dunia')
+    expect(screen.getByRole('heading', { name: 'Gunung Dunia' })).toBeInTheDocument()
+  })
+
+  it('tahap tengah: sebelumnya dan sesudahnya berpindah ke tahap tetangga', async () => {
+    const user = userEvent.setup()
+    const data = createEmptyState()
+    data.completed = ['dermaga-premis', 'gunung-dunia']
+    useAppStore.setState({ data, selectedStageId: 'kota-karakter' })
+    render(<StagePanel />)
+    await user.click(
+      screen.getByRole('button', { name: 'Ke tahap sebelumnya: Gunung Dunia' }),
+    )
+    expect(useAppStore.getState().selectedStageId).toBe('gunung-dunia')
+    await user.click(
+      screen.getByRole('button', { name: 'Ke tahap sesudahnya: Kota Karakter' }),
+    )
+    expect(useAppStore.getState().selectedStageId).toBe('kota-karakter')
+    expect(useAppStore.getState().panelOpen).toBe(true)
+  })
+
+  it('tahap terkunci tetap bisa dituju dan menampilkan syarat membuka', async () => {
+    const user = userEvent.setup()
+    const data = createEmptyState()
+    data.completed = ['dermaga-premis', 'gunung-dunia']
+    useAppStore.setState({ data, selectedStageId: 'kota-karakter' })
+    render(<StagePanel />)
+    const next = screen.getByRole('button', {
+      name: 'Ke tahap sesudahnya: Menara Plot (terkunci)',
+    })
+    await user.click(next)
+    expect(useAppStore.getState().selectedStageId).toBe('menara-plot')
+    expect(useAppStore.getState().panelOpen).toBe(true)
+    expect(
+      screen.getByText(/Selesaikan Kota Karakter dulu untuk membuka tahap ini/),
+    ).toBeInTheDocument()
+  })
+
+  it('tahap 8: tombol sesudahnya nonaktif, sebelumnya menuju Cermin Revisi', async () => {
+    const user = userEvent.setup()
+    const data = createEmptyState()
+    data.completed = [
+      'dermaga-premis', 'gunung-dunia', 'kota-karakter', 'menara-plot',
+      'hutan-scene', 'perpustakaan-draft', 'cermin-revisi',
+    ]
+    useAppStore.setState({ data, selectedStageId: 'gerbang-terbit' })
+    render(<StagePanel />)
+    const next = screen.getByRole('button', { name: /Tahap sesudahnya/ })
+    expect(next).toBeDisabled()
+    expect(next).toHaveTextContent('Akhir perjalanan')
+    await user.click(
+      screen.getByRole('button', { name: 'Ke tahap sebelumnya: Cermin Revisi' }),
+    )
+    expect(useAppStore.getState().selectedStageId).toBe('cermin-revisi')
+    expect(useAppStore.getState().focusRequest.target).toBe('cermin-revisi')
+  })
+})
+
 describe('panel tahap 7–8', () => {
   beforeEach(() => {
     seedPanel()

@@ -44,6 +44,34 @@ test('alur emas 2D: tahap 1 selesai, tahap 2 terbuka, progress bertahan setelah 
   expect(consoleErrors).toEqual([])
 })
 
+test('navigasi tahap sebelum/sesudah di panel berpindah tahap dan nonaktif di ujung', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Pakai mode 2D' }).click()
+  await page.getByRole('button', { name: /Tahap 1 dari 8: Dermaga Premis/ }).click()
+
+  // Tahap 1: tidak ada tahap sebelumnya.
+  await expect(page.getByRole('button', { name: /Tahap sebelumnya/ })).toBeDisabled()
+
+  // Ke tahap sesudahnya yang masih terkunci: panel berganti dan syarat
+  // membuka tampil, sama seperti mengklik lokasinya di peta.
+  await page
+    .getByRole('button', { name: 'Ke tahap sesudahnya: Gunung Dunia (terkunci)' })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Gunung Dunia' })).toBeVisible()
+  await expect(
+    page.getByText(/Selesaikan Dermaga Premis dulu untuk membuka tahap ini/),
+  ).toBeVisible()
+
+  // Kembali ke tahap sebelumnya.
+  await page
+    .getByRole('button', { name: 'Ke tahap sebelumnya: Dermaga Premis' })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Dermaga Premis' })).toBeVisible()
+  await expect(page.getByLabel(/Logline/)).toBeVisible()
+})
+
 test('peta 3D termuat dengan delapan label lokasi', async ({ page }) => {
   // WebGL perangkat lunak lambat saat dua worker berjalan bersamaan;
   // beri waktu muat lebih panjang tanpa mengubah isi assertion.

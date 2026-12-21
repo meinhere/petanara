@@ -18,7 +18,13 @@ import {
   StageSixFields,
   StageThreeFields,
 } from './StageFields'
-import { CheckIcon, CloseIcon, LockIcon } from '../../components/icons'
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  LockIcon,
+} from '../../components/icons'
 
 const GENRES = [
   'Fantasi',
@@ -146,6 +152,7 @@ export default function StagePanel() {
   const selectedStageId = useAppStore((state) => state.selectedStageId)
   const panelOpen = useAppStore((state) => state.panelOpen)
   const closePanel = useAppStore((state) => state.closePanel)
+  const selectStage = useAppStore((state) => state.selectStage)
   const data = useAppStore((state) => state.data)
   const completeStage = useAppStore((state) => state.completeStage)
   const justCompleted = useAppStore((state) => state.justCompleted)
@@ -159,7 +166,14 @@ export default function StagePanel() {
   const state = stageState(data.completed, selectedStageId)
   const missing = missingRequirements(stage, data.project)
   const ready = canComplete(stage, data.project)
+  const prevStage = STAGES[index - 1]
   const nextStage = STAGES[index + 1]
+  const prevLocked = prevStage
+    ? stageState(data.completed, prevStage.id) === 'locked'
+    : false
+  const nextLocked = nextStage
+    ? stageState(data.completed, nextStage.id) === 'locked'
+    : false
 
   useEffect(() => {
     if (panelOpen) headingRef.current?.focus()
@@ -306,6 +320,48 @@ export default function StagePanel() {
             <CheckIcon /> Tahap ini selesai. Kamu boleh tetap mengubah isiannya kapan pun.
           </p>
         )}
+        <nav className="stage-nav" aria-label="Navigasi antar-tahap">
+          <button
+            type="button"
+            className="btn btn-secondary stage-nav-btn"
+            disabled={!prevStage}
+            aria-label={
+              prevStage
+                ? `Ke tahap sebelumnya: ${prevStage.name}${prevLocked ? ' (terkunci)' : ''}`
+                : undefined
+            }
+            onClick={() => prevStage && selectStage(prevStage.id)}
+          >
+            <ChevronLeftIcon />
+            <span className="stage-nav-text">
+              <span className="stage-nav-label">Tahap sebelumnya</span>
+              <span className="stage-nav-name">
+                {prevStage ? prevStage.name : 'Awal perjalanan'}
+                {prevLocked ? <LockIcon className="icon stage-nav-lock" /> : null}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary stage-nav-btn stage-nav-next"
+            disabled={!nextStage}
+            aria-label={
+              nextStage
+                ? `Ke tahap sesudahnya: ${nextStage.name}${nextLocked ? ' (terkunci)' : ''}`
+                : undefined
+            }
+            onClick={() => nextStage && selectStage(nextStage.id)}
+          >
+            <span className="stage-nav-text">
+              <span className="stage-nav-label">Tahap sesudahnya</span>
+              <span className="stage-nav-name">
+                {nextLocked ? <LockIcon className="icon stage-nav-lock" /> : null}
+                {nextStage ? nextStage.name : 'Akhir perjalanan'}
+              </span>
+            </span>
+            <ChevronRightIcon />
+          </button>
+        </nav>
       </div>
 
       {justCompleted === stage.id && (
