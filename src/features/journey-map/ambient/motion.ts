@@ -8,14 +8,14 @@ export interface TimeShader {
 
 /**
  * Uniform waktu untuk shader ambient. Diperbarui lewat ref di useFrame
- * (tanpa setState per frame); saat reduced-motion waktunya membeku di 0
+ * (tanpa setState per frame); saat gerakan mati waktunya membeku di 0
  * sehingga scene menjadi statis.
  */
-export function useTimeShader(reducedMotion: boolean) {
+export function useTimeShader(motionEnabled: boolean) {
   const shaderRef = useRef<TimeShader | null>(null)
   useFrame((state) => {
     if (shaderRef.current) {
-      shaderRef.current.uniforms.uTime.value = reducedMotion ? 0 : state.clock.elapsedTime
+      shaderRef.current.uniforms.uTime.value = motionEnabled ? state.clock.elapsedTime : 0
     }
   })
   return shaderRef

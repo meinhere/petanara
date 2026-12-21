@@ -3,10 +3,12 @@ import { useAppStore } from '../lib/store'
 import { exportProject, importProject } from '../lib/repository'
 import StagePanel from '../features/stage-wizard/StagePanel'
 import StageList2D from '../features/journey-map/StageList2D'
+import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import {
   DownloadIcon,
   ListIcon,
   MapIcon,
+  MenuIcon,
   MoonIcon,
   ResetIcon,
   SunIcon,
@@ -41,6 +43,9 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void load()
@@ -63,6 +68,41 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme === 'night' ? 'night' : ''
   }, [theme])
+
+  const closeMenu = () => {
+    setMenuOpen(false)
+    setConfirmReset(false)
+  }
+
+  // Menu hamburger HP: fokus masuk saat dibuka, Escape/klik luar menutup
+  // dan fokus kembali ke tombol hamburger.
+  useEffect(() => {
+    if (!menuOpen) return
+    menuRef.current?.querySelector<HTMLElement>('button')?.focus()
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        menuButtonRef.current &&
+        !menuButtonRef.current.contains(target)
+      ) {
+        closeMenu()
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeMenu()
+        menuButtonRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
 
   const handleExport = () => {
     const blob = new Blob([exportProject(data)], { type: 'application/json' })
@@ -90,6 +130,84 @@ export default function App() {
 
   const completedCount = data.completed.length
 
+  // Aksi topbar yang sama dipakai bar desktop dan menu hamburger HP.
+  const renderHeaderActions = (inMenu: boolean) => {
+    const itemClass = inMenu ? 'btn btn-ghost menu-item' : 'btn btn-ghost'
+    return (
+      <>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => setMode(mode === '3d' ? '2d' : '3d')}
+          aria-pressed={mode === '2d'}
+        >
+          {mode === '3d' ? <ListIcon /> : <MapIcon />}
+          {mode === '3d' ? 'Mode 2D' : 'Mode 3D'}
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => setTheme(theme === 'night' ? 'day' : 'night')}
+          aria-pressed={theme === 'night'}
+        >
+          {theme === 'night' ? <SunIcon /> : <MoonIcon />}
+          {theme === 'night' ? 'Perkamen Siang' : 'Atlas Malam'}
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
+            handleExport()
+            if (inMenu) closeMenu()
+          }}
+        >
+          <DownloadIcon /> Ekspor JSON
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
+            fileInput.current?.click()
+            if (inMenu) closeMenu()
+          }}
+        >
+          <UploadIcon /> Impor JSON
+        </button>
+        {confirmReset ? (
+          <span className="reset-confirm">
+            <span>Hapus semua progress?</span>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                setConfirmReset(false)
+                void resetDemo()
+                if (inMenu) closeMenu()
+              }}
+            >
+              Ya, reset
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(false)}>
+              Batal
+            </button>
+          </span>
+        ) : (
+          <button type="button" className={itemClass} onClick={() => setConfirmReset(true)}>
+            <ResetIcon /> Reset demo
+          </button>
+        )}
+        {inMenu ? (
+          <>
+            <MotionOptions />
+            <CompactLabelOptions />
+          </>
+        ) : (
+          <MotionControl />
+        )}
+      </>
+    )
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -99,70 +217,42 @@ export default function App() {
             {completedCount} dari 8 tahap
           </span>
         </div>
-        <div className="header-actions">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => setMode(mode === '3d' ? '2d' : '3d')}
-            aria-pressed={mode === '2d'}
+        <div className="header-actions">{renderHeaderActions(false)}</div>
+        <button
+          ref={menuButtonRef}
+          type="button"
+          className="icon-btn hamburger-btn"
+          aria-label="Menu utama"
+          aria-haspopup="true"
+          aria-expanded={menuOpen}
+          aria-controls="menu-utama"
+          onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
+        >
+          <MenuIcon />
+        </button>
+        {menuOpen && (
+          <div
+            ref={menuRef}
+            id="menu-utama"
+            className="mobile-menu"
+            role="group"
+            aria-label="Menu utama"
           >
-            {mode === '3d' ? <ListIcon /> : <MapIcon />}
-            {mode === '3d' ? 'Mode 2D' : 'Mode 3D'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => setTheme(theme === 'night' ? 'day' : 'night')}
-            aria-pressed={theme === 'night'}
-          >
-            {theme === 'night' ? <SunIcon /> : <MoonIcon />}
-            {theme === 'night' ? 'Perkamen Siang' : 'Atlas Malam'}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={handleExport}>
-            <DownloadIcon /> Ekspor JSON
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => fileInput.current?.click()}
-          >
-            <UploadIcon /> Impor JSON
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/json,.json"
-            className="visually-hidden"
-            aria-label="Pilih file JSON proyek PetaNara"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void handleImportFile(file)
-              event.target.value = ''
-            }}
-          />
-          {confirmReset ? (
-            <span className="reset-confirm">
-              <span>Hapus semua progress?</span>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  setConfirmReset(false)
-                  void resetDemo()
-                }}
-              >
-                Ya, reset
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(false)}>
-                Batal
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(true)}>
-              <ResetIcon /> Reset demo
-            </button>
-          )}
-        </div>
+            {renderHeaderActions(true)}
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept="application/json,.json"
+          className="visually-hidden"
+          aria-label="Pilih file JSON proyek PetaNara"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) void handleImportFile(file)
+            event.target.value = ''
+          }}
+        />
       </header>
 
       {(loadError || importError) && (

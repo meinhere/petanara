@@ -7,7 +7,8 @@ import { AmbientLife } from './ambient/AmbientLife'
 import { Flag } from './ambient/Flag'
 import { attachTimeUniform, useTimeShader } from './ambient/motion'
 import { STAGES, stageState } from '../stage-wizard/stages'
-import { useAppStore, useReducedMotion } from '../../lib/store'
+import { labelPriority, resolveLabelLayout, type LabelRectInput } from './labelLayout'
+import { useAppStore, useMotionEnabled } from '../../lib/store'
 import type { StageId } from '../../lib/types'
 import {
   buildTerrainGeometry,
@@ -73,8 +74,8 @@ function scatter(count: number, seed: number, accept: (h: number) => boolean): S
 function InstancedTrees() {
   const trunks = useRef<THREE.InstancedMesh>(null)
   const crowns = useRef<THREE.InstancedMesh>(null)
-  const reducedMotion = useReducedMotion()
-  const swayShader = useTimeShader(reducedMotion)
+  const motionEnabled = useMotionEnabled()
+  const swayShader = useTimeShader(motionEnabled)
   const items = useMemo(() => scatter(240, 20261221, (h) => h > 0.55 && h < 4.6), [])
 
   useEffect(() => {
@@ -195,24 +196,32 @@ function Landmark({ id }: { id: StageId }) {
   const crystal = useRef<THREE.Mesh>(null)
   const crystalMaterial = useRef<THREE.MeshStandardMaterial>(null)
   const boat = useRef<THREE.Group>(null)
-  const reducedMotion = useReducedMotion()
+  const motionEnabled = useMotionEnabled()
   const night = useAppStore((state) => state.theme === 'night')
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
     if (crystalMaterial.current) {
-      crystalMaterial.current.emissiveIntensity = reducedMotion
-        ? 0.35
-        : 0.35 + Math.sin(t * 1.8) * 0.15
+      crystalMaterial.current.emissiveIntensity = motionEnabled
+        ? 0.35 + Math.sin(t * 1.8) * 0.15
+        : 0.35
     }
-    if (reducedMotion) return
+    if (!motionEnabled) return
     if (crystal.current) {
       crystal.current.rotation.y = t * 0.6
       crystal.current.position.y = pos.y + 1.9 + Math.sin(t * 1.4) * 0.12
     }
     if (boat.current) {
-      boat.current.rotation.z = Math.sin(t * 0.9) * 0.05
+      // Perahu berlayar pelan mengitari ujung dermaga (loop elips kecil)
+      // sambil tetap mengangguk mengikuti gelombang.
+      const angle = t * 0.22
+      const rx = 2.5
+      const rz = 1.6
+      boat.current.position.x = 2.4 + Math.cos(angle) * rx
+      boat.current.position.z = 4.9 + Math.sin(angle) * rz
       boat.current.position.y = 0.35 + Math.sin(t * 0.9 + 1) * 0.06
+      boat.current.rotation.y = -Math.atan2(Math.cos(angle) * rz, -Math.sin(angle) * rx)
+      boat.current.rotation.z = Math.sin(t * 0.9) * 0.05
     }
   })
 
@@ -232,7 +241,7 @@ function Landmark({ id }: { id: StageId }) {
             <cylinderGeometry args={[0.09, 0.09, 0.9, 6]} />
             <meshStandardMaterial color="#6f5233" flatShading roughness={1} />
           </mesh>
-          <group ref={boat} position={[1.9, 0.35, 3.4]} rotation-y={0.5}>
+          <group ref={boat} position={[4.9, 0.35, 4.9]} rotation-y={-Math.PI / 2}>
             <mesh>
               <boxGeometry args={[1.7, 0.5, 0.8]} />
               <meshStandardMaterial color="#a9714b" flatShading roughness={1} />
@@ -252,7 +261,7 @@ function Landmark({ id }: { id: StageId }) {
             <meshStandardMaterial color="#6f5233" flatShading roughness={1} />
           </mesh>
           <Flag
-            reducedMotion={reducedMotion}
+            motionEnabled={motionEnabled}
             position={[0.58, 1.85, 0]}
             size={[1.05, 0.55]}
             color="#c08a2d"
@@ -297,7 +306,7 @@ function Landmark({ id }: { id: StageId }) {
             <meshStandardMaterial color="#6f5233" flatShading roughness={1} />
           </mesh>
           <Flag
-            reducedMotion={reducedMotion}
+            motionEnabled={motionEnabled}
             position={[0.56, 6.2, 0]}
             size={[1.05, 0.55]}
             color="#b3402a"
@@ -391,7 +400,7 @@ function Landmark({ id }: { id: StageId }) {
             <meshStandardMaterial color="#c08a2d" flatShading roughness={0.75} />
           </mesh>
           <Flag
-            reducedMotion={reducedMotion}
+            motionEnabled={motionEnabled}
             position={[0, 2.68, 0.42]}
             size={[1.7, 0.95]}
             color="#e3b34c"
@@ -408,13 +417,13 @@ function StageNodeMarker({ id }: { id: StageId }) {
   const state = stageState(completed, id)
   const pos = nodePosition(id)
   const ring = useRef<THREE.Mesh>(null)
-  const reducedMotion = useReducedMotion()
+  const motionEnabled = useMotionEnabled()
 
   useFrame(({ clock }) => {
     if (!ring.current) return
-    // Denyut hanya untuk node aktif dan dimatikan total pada reduced-motion.
+    // Denyut hanya untuk node aktif dan dimatikan total saat gerakan mati.
     const s =
-      state === 'current' && !reducedMotion
+      state === 'current' && motionEnabled
         ? 1 + Math.sin(clock.elapsedTime * 2.2) * 0.07
         : 1
     ring.current.scale.setScalar(s)
@@ -457,16 +466,10 @@ function StageNodeMarker({ id }: { id: StageId }) {
 
 function PathSegments() {
   const completed = useAppStore((state) => state.data.completed)
-  const reducedMotion = useReducedMotion()
+  const motionEnabled = useMotionEnabled()
   const litMaterials = useRef<(LineMaterial | null)[]>([])
+  const pulse = useRef<THREE.Mesh>(null)
 
-  // Dash jalur emas mengalir pelan menuju tahap berikutnya.
-  useFrame(({ clock }) => {
-    if (reducedMotion) return
-    for (const material of litMaterials.current) {
-      if (material) material.dashOffset = -clock.elapsedTime * 0.55
-    }
-  })
   const segments = useMemo(() => {
     return STAGES.slice(0, -1).map((stage, index) => {
       const next = STAGES[index + 1]
@@ -483,6 +486,48 @@ function PathSegments() {
       return { id: stage.id, points, lit: completed.includes(stage.id) }
     })
   }, [completed])
+
+  // Polilin jalur emas yang sudah menyala, untuk denyut cahaya berjalan.
+  const litPath = useMemo(() => {
+    const points: THREE.Vector3[] = []
+    for (const segment of segments) {
+      if (!segment?.lit) continue
+      for (const point of segment.points) {
+        if (points.length === 0 || points[points.length - 1]?.distanceTo(point) !== 0) {
+          points.push(point)
+        }
+      }
+    }
+    const cumulative: number[] = [0]
+    for (let i = 1; i < points.length; i++) {
+      cumulative.push((cumulative[i - 1] ?? 0) + (points[i - 1]?.distanceTo(points[i]!) ?? 0))
+    }
+    return { points, cumulative, total: cumulative[cumulative.length - 1] ?? 0 }
+  }, [segments])
+
+  // Dash jalur emas mengalir pelan dan denyut cahaya berjalan menyusurinya
+  // menuju tahap berikutnya.
+  useFrame(({ clock }) => {
+    if (!motionEnabled) return
+    const t = clock.elapsedTime
+    for (const material of litMaterials.current) {
+      if (material) material.dashOffset = -t * 0.55
+    }
+    if (pulse.current && litPath.total > 0) {
+      const dist = (t * 2.4) % litPath.total
+      let i = 1
+      while (i < litPath.cumulative.length - 1 && (litPath.cumulative[i] ?? 0) < dist) i++
+      const prev = litPath.points[i - 1]
+      const next = litPath.points[i]
+      if (prev && next) {
+        const segLen = (litPath.cumulative[i] ?? 0) - (litPath.cumulative[i - 1] ?? 0)
+        const frac = segLen > 0 ? (dist - (litPath.cumulative[i - 1] ?? 0)) / segLen : 0
+        pulse.current.position.lerpVectors(prev, next, frac)
+        pulse.current.position.y += 0.22
+        pulse.current.scale.setScalar(1 + Math.sin(t * 4) * 0.18)
+      }
+    }
+  })
 
   return (
     <group>
@@ -507,6 +552,12 @@ function PathSegments() {
             />
           ),
       )}
+      {motionEnabled && litPath.total > 0 && (
+        <mesh ref={pulse}>
+          <sphereGeometry args={[0.24, 10, 8]} />
+          <meshStandardMaterial color="#fff3c4" emissive="#e3b34c" emissiveIntensity={2} />
+        </mesh>
+      )}
     </group>
   )
 }
@@ -523,7 +574,7 @@ interface CameraAnim {
 function CameraRig() {
   const controls = useRef<OrbitControlsImpl>(null)
   const focusRequest = useAppStore((state) => state.focusRequest)
-  const reducedMotion = useReducedMotion()
+  const motionEnabled = useMotionEnabled()
   const { camera } = useThree()
   const anim = useRef<CameraAnim>({
     active: false,
@@ -553,7 +604,7 @@ function CameraRig() {
       toPos = node.clone().add(outward.multiplyScalar(13)).add(new THREE.Vector3(0, 9.5, 0))
       toTarget = node.clone().add(new THREE.Vector3(0, 1.1, 0))
     }
-    if (reducedMotion) {
+    if (!motionEnabled) {
       camera.position.copy(toPos)
       ctrl.target.copy(toTarget)
       ctrl.update()
@@ -568,7 +619,7 @@ function CameraRig() {
       fromTarget: ctrl.target.clone(),
       toTarget,
     }
-  }, [focusRequest, camera, reducedMotion])
+  }, [focusRequest, camera, motionEnabled])
 
   useFrame((_, delta) => {
     const ctrl = controls.current
@@ -588,7 +639,7 @@ function CameraRig() {
     }
     // Kamera melayang sangat pelan setelah 8 detik tanpa interaksi;
     // berhenti seketika begitu pengguna menyeret atau memilih tahap.
-    if (!reducedMotion && performance.now() - lastInteraction.current > 8000) {
+    if (motionEnabled && performance.now() - lastInteraction.current > 8000) {
       driftOffset.copy(camera.position).sub(ctrl.target)
       driftOffset.applyAxisAngle(UP, delta * 0.03)
       camera.position.copy(ctrl.target).add(driftOffset)
@@ -622,26 +673,37 @@ export interface LabelRefs {
 
 /**
  * Memproyeksikan label HTML ke layar setiap frame lewat mutasi DOM langsung
- * (tanpa setState per frame), lalu menjepitnya ke viewport agar tidak pernah
- * terpotong di layar sempit — perbaikan bug label Menara Plot dari prototipe.
+ * (tanpa setState per frame), menjepitnya ke viewport, lalu menatanya dengan
+ * resolveLabelLayout: label dipisahkan, dan yang masih menimpa label lebih
+ * penting disembunyikan pada frame itu (declutter prioritas). Hasilnya tidak
+ * pernah ada dua label terlihat yang saling menimpa di sudut kamera mana pun.
  */
 function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
   const vector = useMemo(() => new THREE.Vector3(), [])
   useFrame(({ camera, size }) => {
-    // Kartu pembuka menempati area bawah layar sempit; label dijepit ke area
-    // di atasnya agar tidak tertutup dan tetap bisa diklik. Koordinat kartu
-    // diubah ke koordinat kontainer peta (label diposisikan di dalamnya).
-    const opening = document.querySelector('.opening-card')
+    // Kartu pembuka dan strip chip menempati area bawah; label dijepit ke
+    // area di atasnya agar tidak tertutup dan tetap bisa diklik. Koordinat
+    // elemen diubah ke koordinat kontainer peta (label diposisikan di dalamnya).
     const shell = document.querySelector('.map-shell')
-    const openingRect = opening?.getBoundingClientRect()
     const shellRect = shell?.getBoundingClientRect()
-    const cardTop =
-      openingRect && shellRect ? openingRect.top - shellRect.top : Number.POSITIVE_INFINITY
+    const relTop = (el: Element | null) => {
+      const rect = el?.getBoundingClientRect()
+      // Elemen display:none (mis. strip chip di desktop) ber-rect nol dan
+      // tidak boleh ikut menjepit label.
+      return rect && shellRect && rect.height > 0
+        ? rect.top - shellRect.top
+        : Number.POSITIVE_INFINITY
+    }
+    const opening = document.querySelector('.opening-card')
+    const openingRect = opening?.getBoundingClientRect()
+    const cardTop = relTop(opening)
     const cardLeft = openingRect && shellRect ? openingRect.left - shellRect.left : 0
     const cardRight =
       openingRect && shellRect ? openingRect.right - shellRect.left : Number.NEGATIVE_INFINITY
-    const rects: { el: HTMLButtonElement; x: number; y: number; w: number; h: number; maxY: number }[] =
-      []
+    const stripTop = relTop(document.querySelector('.stage-chips'))
+
+    const { data, selectedStageId } = useAppStore.getState()
+    const inputs: (LabelRectInput & { el: HTMLButtonElement })[] = []
     for (const stage of STAGES) {
       const el = labelRefs.current.get(stage.id)
       if (!el) continue
@@ -656,55 +718,36 @@ function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
       const h = el.offsetHeight
       const rawX = (vector.x * 0.5 + 0.5) * size.width - w / 2
       const rawY = (-vector.y * 0.5 + 0.5) * size.height - h
-      const x = THREE.MathUtils.clamp(rawX, 8, Math.max(8, size.width - w - 8))
+      const maxX = Math.max(8, size.width - w - 8)
+      const x = THREE.MathUtils.clamp(rawX, 8, maxX)
       let maxY = Math.max(8, size.height - h - 8)
       if (x < cardRight && x + w > cardLeft) {
         maxY = Math.max(8, Math.min(maxY, cardTop - h - 8))
       }
-      const y = THREE.MathUtils.clamp(rawY, 8, maxY)
-      rects.push({ el, x, y, w, h, maxY })
+      // Strip chip membentang penuh di bawah peta HP.
+      maxY = Math.max(8, Math.min(maxY, stripTop - h - 8))
+      inputs.push({
+        el,
+        id: stage.id,
+        x,
+        y: rawY,
+        w,
+        h,
+        maxX,
+        maxY,
+        priority: labelPriority(stageState(data.completed, stage.id), selectedStageId === stage.id),
+      })
     }
-    // Pisahkan label yang saling menempel: label bawah digeser utuh ke atas
-    // label atas bila ruangnya cukup, selain itu ke bawahnya; bila arah
-    // vertikal mentok (mis. terjepit kartu pembuka), geser mendatar menjauhi
-    // pusat label atas. Cukup banyak lintasan agar rantai label rapat
-    // (Gunung Dunia/Hutan Scene/Perpustakaan) terurai tuntas.
-    rects.sort((a, b) => a.y - b.y)
-    for (let pass = 0; pass < 10; pass++) {
-      let moved = false
-      for (let i = 0; i < rects.length; i++) {
-        for (let j = i + 1; j < rects.length; j++) {
-          const a = rects[i]
-          const b = rects[j]
-          if (!a || !b) continue
-          const overlapX = a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4
-          const overlapY = a.y < b.y + b.h + 4 && b.y < a.y + a.h + 4
-          if (!overlapX || !overlapY) continue
-          moved = true
-          const above = a.y - b.h - 6
-          const below = a.y + a.h + 6
-          if (above >= 8) {
-            b.y = above
-          } else if (below <= b.maxY) {
-            b.y = below
-          } else {
-            const dir = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1
-            const need = dir > 0 ? a.x + a.w + 6 - b.x : b.x + b.w + 6 - a.x
-            b.x = THREE.MathUtils.clamp(
-              b.x + dir * Math.max(need, 0),
-              8,
-              Math.max(8, size.width - b.w - 8),
-            )
-            b.y = THREE.MathUtils.clamp(b.y, 8, b.maxY)
-          }
-        }
-      }
-      if (!moved) break
-    }
-    for (const rect of rects) {
-      rect.el.style.opacity = '1'
-      rect.el.style.pointerEvents = 'auto'
-      rect.el.style.transform = `translate(${rect.x}px, ${rect.y}px)`
+    const placed = resolveLabelLayout(inputs)
+    const byId = new Map(placed.map((rect) => [rect.id, rect]))
+    for (const input of inputs) {
+      const rect = byId.get(input.id)
+      if (!rect) continue
+      // Label terkunci tetap sedikit redup seperti gaya dasarnya.
+      const locked = input.el.classList.contains('map-label-locked')
+      input.el.style.opacity = rect.visible ? (locked ? '0.82' : '1') : '0'
+      input.el.style.pointerEvents = rect.visible ? 'auto' : 'none'
+      input.el.style.transform = `translate(${rect.x}px, ${rect.y}px)`
     }
   })
   return null

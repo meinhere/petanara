@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import IslandScene, { type LabelRefs } from './IslandScene'
 import { ISLAND_CAMERA } from './terrain'
-import { STAGES, stageState } from '../stage-wizard/stages'
+import { STAGES, stageState, type Stage } from '../stage-wizard/stages'
 import { useAppStore } from '../../lib/store'
+import { useMediaQuery } from '../../lib/useMediaQuery'
+import type { StageState } from '../../lib/types'
 import { LockIcon, CheckIcon, SparkIcon } from '../../components/icons'
 
 /** Menulis statistik render terakhir ke window untuk pemeriksaan performa. */
@@ -11,7 +13,7 @@ function PerfProbe() {
   const frame = useRef(0)
   useFrame(({ gl }) => {
     frame.current += 1
-    if (frame.current % 90 === 0) {
+    if (frame.current === 5 || frame.current % 60 === 0) {
       const target = window as unknown as { __petanaraInfo?: object }
       target.__petanaraInfo = {
         drawCalls: gl.info.render.calls,
@@ -22,10 +24,61 @@ function PerfProbe() {
   return null
 }
 
-function stateText(state: 'done' | 'current' | 'locked', index: number): string {
+function stateText(state: StageState, index: number): string {
   if (state === 'done') return 'Selesai'
   if (state === 'current') return index === 0 ? 'Mulai di sini' : 'Tahap aktif'
   return 'Terkunci'
+}
+
+function StateIcon({ state }: { state: StageState }) {
+  if (state === 'done') return <CheckIcon />
+  if (state === 'current') return <SparkIcon />
+  return <LockIcon />
+}
+
+/** Nama pendek chip: kata terakhir nama tahap (Premis, Dunia, Plot, …). */
+function shortName(stage: Stage): string {
+  const words = stage.name.split(' ')
+  return words[words.length - 1] ?? stage.name
+}
+
+/**
+ * Strip chip tahap khusus HP: navigasi jempol yang selalu terbaca walau
+ * label 3D sedang declutter. Ketuk chip = pilih tahap + kamera terbang.
+ * Disembunyikan saat panel tahap terbuka agar tidak bertumpuk bottom sheet.
+ */
+function StageChips() {
+  const completed = useAppStore((state) => state.data.completed)
+  const selectedStageId = useAppStore((state) => state.selectedStageId)
+  const panelOpen = useAppStore((state) => state.panelOpen)
+  const selectStage = useAppStore((state) => state.selectStage)
+  if (panelOpen) return null
+  return (
+    <nav className="stage-chips" aria-label="Daftar tahap penulisan">
+      {STAGES.map((stage, index) => {
+        const state = stageState(completed, stage.id)
+        const label = stateText(state, index)
+        return (
+          <button
+            key={stage.id}
+            type="button"
+            className={`stage-chip stage-chip-${state}${
+              selectedStageId === stage.id ? ' stage-chip-selected' : ''
+            }`}
+            aria-label={`Tahap ${index + 1} dari 8: ${stage.name}, ${label}`}
+            aria-current={state === 'current' ? 'step' : undefined}
+            onClick={() => selectStage(stage.id)}
+          >
+            <span className="stage-chip-badge" aria-hidden="true">
+              {index + 1}
+            </span>
+            <span className="stage-chip-name">{shortName(stage)}</span>
+            <StateIcon state={state} />
+          </button>
+        )
+      })}
+    </nav>
+  )
 }
 
 export default function JourneyMap() {
@@ -34,6 +87,10 @@ export default function JourneyMap() {
   const selectStage = useAppStore((state) => state.selectStage)
   const closePanel = useAppStore((state) => state.closePanel)
   const focusIsland = useAppStore((state) => state.focusIsland)
+  const compactLabels = useAppStore((state) => state.compactLabels)
+  const narrow = useMediaQuery('(max-width: 639px)')
+  // Pin ringkas: otomatis di layar sempit, atau dipaksa lewat pengaturan.
+  const compact = compactLabels === 'on' || (compactLabels === 'auto' && narrow)
   const labelRefs: LabelRefs = useRef(new Map())
   const [frameloop, setFrameloop] = useState<'always' | 'never'>('always')
 
@@ -65,6 +122,10 @@ export default function JourneyMap() {
         {STAGES.map((stage, index) => {
           const state = stageState(completed, stage.id)
           const label = stateText(state, index)
+          const selected = selectedStageId === stage.id
+          // Di mode pin hanya tahap aktif/terpilih yang berlabel teks penuh;
+          // tahap lain cukup medali nomor agar peta HP tidak sesak.
+          const pin = compact && state !== 'current' && !selected
           return (
             <button
               key={stage.id}
@@ -73,23 +134,26 @@ export default function JourneyMap() {
                 if (el) labelRefs.current.set(stage.id, el)
                 else labelRefs.current.delete(stage.id)
               }}
-              className={`map-label map-label-${state}${
-                selectedStageId === stage.id ? ' map-label-selected' : ''
+              className={`map-label map-label-${state}${selected ? ' map-label-selected' : ''}${
+                pin ? ' map-label-pin' : ''
               }`}
               aria-label={`Tahap ${index + 1} dari 8: ${stage.name}, ${label}`}
               onClick={() => selectStage(stage.id)}
             >
-              <span className="map-label-name">{stage.name}</span>
-              <span className="map-label-state">
-                {state === 'done' ? (
-                  <CheckIcon />
-                ) : state === 'current' ? (
-                  <SparkIcon />
-                ) : (
-                  <LockIcon />
-                )}
-                {label}
-              </span>
+              {pin ? (
+                <span className="map-pin-badge" aria-hidden="true">
+                  <span className="map-pin-number">{index + 1}</span>
+                  <StateIcon state={state} />
+                </span>
+              ) : (
+                <>
+                  <span className="map-label-name">{stage.name}</span>
+                  <span className="map-label-state">
+                    <StateIcon state={state} />
+                    {label}
+                  </span>
+                </>
+              )}
             </button>
           )
         })}
@@ -98,6 +162,8 @@ export default function JourneyMap() {
       <button type="button" className="btn btn-secondary map-home" onClick={focusIsland}>
         Lihat seluruh pulau
       </button>
+
+      <StageChips />
     </div>
   )
 }

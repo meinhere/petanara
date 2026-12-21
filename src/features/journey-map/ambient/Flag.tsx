@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { attachTimeUniform, useTimeShader } from './motion'
 
 interface FlagProps {
-  reducedMotion: boolean
+  motionEnabled: boolean
   position: [number, number, number]
   size: [number, number]
   color: string
@@ -13,8 +13,8 @@ interface FlagProps {
 }
 
 /** Bendera/panji berombak: bidang tersegmentasi dengan gelombang vertex di shader. */
-export function Flag({ reducedMotion, position, size, color, anchor, rotationY = 0 }: FlagProps) {
-  const shaderRef = useTimeShader(reducedMotion)
+export function Flag({ motionEnabled, position, size, color, anchor, rotationY = 0 }: FlagProps) {
+  const shaderRef = useTimeShader(motionEnabled)
   const [width, height] = size
 
   const geometry = useMemo(() => new THREE.PlaneGeometry(width, height, 10, 4), [width, height])

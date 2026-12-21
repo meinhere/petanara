@@ -9,13 +9,13 @@ import { useTimeShader } from './motion'
  * partikel dihitung di shader (naik, membesar, memudar, tertiup angin).
  */
 export function Smoke({
-  reducedMotion,
+  motionEnabled,
   narrow,
 }: {
-  reducedMotion: boolean
+  motionEnabled: boolean
   narrow: boolean
 }) {
-  const shaderRef = useTimeShader(reducedMotion)
+  const shaderRef = useTimeShader(motionEnabled)
 
   const { geometry, material } = useMemo(() => {
     const kota = STAGES.find((stage) => stage.id === 'kota-karakter')
@@ -79,6 +79,6 @@ export function Smoke({
     shaderRef.current = material as unknown as typeof shaderRef.current
   }, [material, shaderRef])
 
-  if (reducedMotion) return null
+  if (!motionEnabled) return null
   return <points geometry={geometry} material={material} frustumCulled={false} />
 }

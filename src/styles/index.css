@@ -51,6 +51,7 @@ body {
 }
 
 .app-header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -60,6 +61,12 @@ body {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   z-index: 30;
+}
+
+/* Panel menu HP dirender hanya saat terbuka; gaya tampilnya ada di blok
+   media <900px di akhir file agar menang urutan dari aturan dasar. */
+.mobile-menu {
+  display: none;
 }
 
 .brand {
@@ -103,6 +110,73 @@ body {
   gap: var(--space-2);
   font-size: var(--text-small);
   font-weight: 600;
+}
+
+/* Pengaturan gerakan & label (dropdown desktop, kelompok di menu HP). */
+.motion-control {
+  position: relative;
+}
+
+.motion-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: 280px;
+  display: grid;
+  gap: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
+  padding: var(--space-4);
+}
+
+.settings-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+}
+
+.segmented {
+  display: flex;
+  gap: 4px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  padding: 4px;
+}
+
+.segmented-btn {
+  flex: 1;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented-btn:hover {
+  background: var(--surface);
+}
+
+.segmented-active {
+  background: var(--surface);
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(192, 138, 45, 0.4);
 }
 
 .app-alert {
@@ -213,6 +287,11 @@ body {
   color: var(--ink);
   cursor: pointer;
   flex: none;
+}
+
+/* Hamburger hanya untuk HP; aturan tampilnya di blok media <900px. */
+.hamburger-btn {
+  display: none;
 }
 
 .field-stack {
@@ -347,6 +426,129 @@ textarea.input {
 
 .map-label-selected {
   outline: 2px solid #e3b34c;
+  outline-offset: 1px;
+}
+
+/* Pin ringkas HP: tombol 44px transparan dengan medali 36px di tengahnya,
+   sehingga target sentuh tetap nyaman walau visualnya kecil. */
+.map-label-pin {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.map-label-pin:hover {
+  background: transparent;
+}
+
+.map-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(247, 240, 222, 0.5);
+  background: rgba(8, 63, 74, 0.92);
+  color: #f7f0de;
+  box-shadow: 0 2px 8px rgba(8, 63, 74, 0.35);
+}
+
+.map-label-done .map-pin-badge {
+  background: rgba(47, 97, 60, 0.95);
+}
+
+.map-pin-number {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.map-pin-badge .icon {
+  width: 11px;
+  height: 11px;
+}
+
+/* Strip chip tahap: navigasi jempol khusus HP, di bawah peta. */
+.stage-chips {
+  display: none;
+}
+
+.stage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 44px;
+  padding: 6px 12px 6px 7px;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+}
+
+.stage-chip .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.stage-chip-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stage-chip-done .stage-chip-badge {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #ffffff;
+}
+
+.stage-chip-done .icon {
+  color: var(--forest);
+}
+
+.stage-chip-current {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(192, 138, 45, 0.35);
+}
+
+.stage-chip-current .stage-chip-badge {
+  background: var(--sea);
+  border-color: var(--gold);
+  color: #ffffff;
+}
+
+[data-theme="night"] .stage-chip-current .stage-chip-badge {
+  color: #0b1d24;
+}
+
+.stage-chip-current .icon {
+  color: var(--gold-text);
+}
+
+.stage-chip-selected {
+  outline: 2px solid var(--gold);
   outline-offset: 1px;
 }
 
@@ -861,6 +1063,83 @@ textarea.input {
 
   .stage-list {
     padding: var(--space-3);
+  }
+}
+
+/* HP: header jadi merek + progress + hamburger; strip chip tampil;
+   tombol pulau & kartu pembuka naik di atasnya. */
+@media (max-width: 899px) {
+  .app-header {
+    flex-wrap: nowrap;
+  }
+
+  .header-actions {
+    display: none;
+  }
+
+  .hamburger-btn {
+    display: inline-flex;
+  }
+
+  .mobile-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    display: grid;
+    gap: var(--space-2);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    box-shadow: var(--shadow-lift);
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+  }
+
+  .mobile-menu .menu-item {
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 12px;
+    font-size: 1rem;
+  }
+
+  .mobile-menu .reset-confirm {
+    flex-wrap: wrap;
+    padding: 6px 4px;
+  }
+
+  .mobile-menu .settings-group {
+    border-top: 1px solid var(--line);
+    padding-top: var(--space-3);
+    margin-top: var(--space-1);
+  }
+
+  .stage-chips {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 7;
+    display: flex;
+    gap: var(--space-2);
+    overflow-x: auto;
+    padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .stage-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .map-home {
+    bottom: calc(var(--space-3) + 64px);
+  }
+
+  .opening-card {
+    bottom: calc(var(--space-3) + 124px);
   }
 }
 

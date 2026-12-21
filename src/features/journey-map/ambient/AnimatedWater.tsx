@@ -9,13 +9,13 @@ import { attachTimeUniform, useTimeShader } from './motion'
  * plus dua cincin buih pantai yang berdenyut pelan.
  */
 export function AnimatedWater({
-  reducedMotion,
+  motionEnabled,
   night,
 }: {
-  reducedMotion: boolean
+  motionEnabled: boolean
   night: boolean
 }) {
-  const shaderRef = useTimeShader(reducedMotion)
+  const shaderRef = useTimeShader(motionEnabled)
   const foamOuter = useRef<THREE.MeshBasicMaterial>(null)
   const foamInner = useRef<THREE.MeshBasicMaterial>(null)
   const foamOuterMesh = useRef<THREE.Mesh>(null)
@@ -27,7 +27,7 @@ export function AnimatedWater({
   }, [])
 
   useFrame((state) => {
-    if (reducedMotion) return
+    if (!motionEnabled) return
     const t = state.clock.elapsedTime
     if (foamOuter.current) foamOuter.current.opacity = 0.26 + 0.12 * Math.sin(t * 0.8)
     if (foamInner.current) foamInner.current.opacity = 0.2 + 0.1 * Math.sin(t * 0.8 + 1.6)

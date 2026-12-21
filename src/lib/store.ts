@@ -1,11 +1,27 @@
 import { create } from 'zustand'
 import { createEmptyState, type ProjectData, type ProjectState, type StageId } from './types'
+import { useMediaQuery } from './useMediaQuery'
 import * as repository from './repository'
 import { canComplete, currentStageIndex, getStage, STAGES } from '../features/stage-wizard/stages'
 
 export type ViewMode = '3d' | '2d'
 export type Theme = 'day' | 'night'
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+/** Label pin ringkas: otomatis mengikuti lebar layar, atau dipaksa. */
+export type CompactLabelsMode = 'auto' | 'on' | 'off'
+/**
+ * Gerakan pulau: 'auto' mengikuti prefers-reduced-motion perangkat,
+ * 'on' selalu hidup (mengabaikan preferensi OS — menyelesaikan desktop
+ * yang tampak beku karena pengaturan animasi Windows), 'off' mati total.
+ */
+export type MotionMode = 'auto' | 'on' | 'off'
+
+/** Logika murni penentu gerakan aktif dari mode + preferensi perangkat. */
+export function resolveMotionEnabled(mode: MotionMode, prefersReduced: boolean): boolean {
+  if (mode === 'on') return true
+  if (mode === 'off') return false
+  return !prefersReduced
+}
 
 interface FocusRequest {
   target: StageId | 'island'
@@ -23,6 +39,8 @@ interface AppStore {
   started: boolean
   mode: ViewMode
   theme: Theme
+  compactLabels: CompactLabelsMode
+  motionMode: MotionMode
   focusRequest: FocusRequest
   justCompleted: StageId | null
 
@@ -35,6 +53,8 @@ interface AppStore {
   completeStage: (id: StageId) => void
   setMode: (mode: ViewMode) => void
   setTheme: (theme: Theme) => void
+  setCompactLabels: (mode: CompactLabelsMode) => void
+  setMotionMode: (mode: MotionMode) => void
   focusIsland: () => void
   flushSave: () => void
   resetDemo: () => Promise<void>
@@ -79,6 +99,24 @@ function initialTheme(): Theme {
   }
 }
 
+function initialCompactLabels(): CompactLabelsMode {
+  try {
+    const value = localStorage.getItem('petanara-compact-labels')
+    return value === 'on' || value === 'off' ? value : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+function initialMotionMode(): MotionMode {
+  try {
+    const value = localStorage.getItem('petanara-motion')
+    return value === 'on' || value === 'off' ? value : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
 export const useAppStore = create<AppStore>((set, get) => ({
   data: createEmptyState(),
   loaded: false,
@@ -90,6 +128,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   started: false,
   mode: '3d',
   theme: initialTheme(),
+  compactLabels: initialCompactLabels(),
+  motionMode: initialMotionMode(),
   focusRequest: { target: 'island', nonce: 0 },
   justCompleted: null,
 
@@ -170,6 +210,24 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({ theme })
   },
 
+  setCompactLabels: (compactLabels) => {
+    try {
+      localStorage.setItem('petanara-compact-labels', compactLabels)
+    } catch {
+      // Preferensi tetap berlaku untuk sesi ini walau penyimpanan gagal.
+    }
+    set({ compactLabels })
+  },
+
+  setMotionMode: (motionMode) => {
+    try {
+      localStorage.setItem('petanara-motion', motionMode)
+    } catch {
+      // Preferensi tetap berlaku untuk sesi ini walau penyimpanan gagal.
+    }
+    set({ motionMode })
+  },
+
   focusIsland: () => {
     set((state) => ({
       focusRequest: { target: 'island', nonce: state.focusRequest.nonce + 1 },
@@ -209,9 +267,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   clearJustCompleted: () => set({ justCompleted: null }),
 }))
 
-export function useReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+/**
+ * Apakah gerakan pulau aktif saat ini: gabungan pengaturan pengguna
+ * (Otomatis/Selalu hidup/Mati) dan preferensi reduced-motion perangkat.
+ */
+export function useMotionEnabled(): boolean {
+  const motionMode = useAppStore((state) => state.motionMode)
+  const prefersReduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  return resolveMotionEnabled(motionMode, prefersReduced)
 }

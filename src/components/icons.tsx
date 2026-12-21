@@ -120,6 +120,24 @@ export function ResetIcon(props: IconProps) {
   )
 }
 
+export function MenuIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  )
+}
+
+export function WindIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M3 8h9.5a2.5 2.5 0 1 0-2.4-3.2" />
+      <path d="M3 12h14.5a2.5 2.5 0 1 1-2.4 3.2" />
+      <path d="M3 16h6" />
+    </svg>
+  )
+}
+
 export function FeatherIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

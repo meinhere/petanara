@@ -6,13 +6,13 @@ import { useTimeShader } from './motion'
 
 /** Percikan emas kecil yang berkelip sesekali di sekitar kristal Cermin Revisi. */
 export function Sparkles({
-  reducedMotion,
+  motionEnabled,
   narrow,
 }: {
-  reducedMotion: boolean
+  motionEnabled: boolean
   narrow: boolean
 }) {
-  const shaderRef = useTimeShader(reducedMotion)
+  const shaderRef = useTimeShader(motionEnabled)
 
   const { geometry, material } = useMemo(() => {
     const cermin = STAGES.find((stage) => stage.id === 'cermin-revisi')
@@ -69,6 +69,6 @@ export function Sparkles({
     shaderRef.current = material as unknown as typeof shaderRef.current
   }, [material, shaderRef])
 
-  if (reducedMotion) return null
+  if (!motionEnabled) return null
   return <points geometry={geometry} material={material} frustumCulled={false} />
 }
