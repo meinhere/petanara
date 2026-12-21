@@ -7,7 +7,7 @@ import ReadingPage from '../features/publish/ReadingPage'
 import PrintView from '../features/publish/PrintView'
 import CelebrationCard from '../components/CelebrationCard'
 import BackupBanner from '../components/BackupBanner'
-import { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
+import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import TopbarMenu from '../components/TopbarMenu'
 import {
   BookIcon,
@@ -129,25 +129,39 @@ export default function App() {
 
   const completedCount = data.completed.length
 
-  // Aksi sekunder topbar: tinggal di dropdown "Menu" desktop dan di
-  // menu hamburger HP. Di desktop "Editor naskah" adalah tombol utama
-  // di luar dropdown, jadi tidak diulang di dalamnya.
-  const renderMenuActions = (close: () => void, includeEditor: boolean) => {
-    const itemClass = 'btn btn-ghost menu-item'
+  // Aksi topbar yang sama dipakai bar desktop dan menu hamburger HP.
+  // Desktop: semua tombol tampil sejajar seperti semula, hanya Ekspor
+  // dan Impor JSON yang digabung ke satu dropdown ringkas. Di menu HP
+  // keduanya tampil sebagai item biasa dan pengaturan gerakan/label
+  // tampil sebagai kelompok pilihan.
+  const renderHeaderActions = (inMenu: boolean, closeMenu: () => void) => {
+    const itemClass = inMenu ? 'btn btn-ghost menu-item' : 'btn btn-ghost'
+    const exportItem = (
+      <button
+        type="button"
+        className={itemClass}
+        onClick={() => {
+          handleExport()
+          closeMenu()
+        }}
+      >
+        <DownloadIcon /> Ekspor JSON
+      </button>
+    )
+    const importItem = (
+      <button
+        type="button"
+        className={itemClass}
+        onClick={() => {
+          fileInput.current?.click()
+          closeMenu()
+        }}
+      >
+        <UploadIcon /> Impor JSON
+      </button>
+    )
     return (
       <>
-        {includeEditor && (
-          <button
-            type="button"
-            className={itemClass}
-            onClick={() => {
-              openEditor()
-              close()
-            }}
-          >
-            <BookIcon /> Editor naskah
-          </button>
-        )}
         <button
           type="button"
           className={itemClass}
@@ -170,32 +184,55 @@ export default function App() {
           type="button"
           className={itemClass}
           onClick={() => {
+            openEditor()
+            closeMenu()
+          }}
+        >
+          <BookIcon /> Editor naskah
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
             openReader()
-            close()
+            closeMenu()
           }}
         >
           <EyeIcon /> Halaman baca
         </button>
-        <button
-          type="button"
-          className={itemClass}
-          onClick={() => {
-            handleExport()
-            close()
-          }}
-        >
-          <DownloadIcon /> Ekspor JSON
-        </button>
-        <button
-          type="button"
-          className={itemClass}
-          onClick={() => {
-            fileInput.current?.click()
-            close()
-          }}
-        >
-          <UploadIcon /> Impor JSON
-        </button>
+        {inMenu ? (
+          <>
+            {exportItem}
+            {importItem}
+          </>
+        ) : (
+          <TopbarMenu label="Ekspor/Impor" variant="desktop" compact>
+            {(close) => (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost menu-item"
+                  onClick={() => {
+                    handleExport()
+                    close()
+                  }}
+                >
+                  <DownloadIcon /> Ekspor JSON
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost menu-item"
+                  onClick={() => {
+                    fileInput.current?.click()
+                    close()
+                  }}
+                >
+                  <UploadIcon /> Impor JSON
+                </button>
+              </>
+            )}
+          </TopbarMenu>
+        )}
         {confirmReset ? (
           <span className="reset-confirm">
             <span>Hapus semua progress?</span>
@@ -205,7 +242,7 @@ export default function App() {
               onClick={() => {
                 setConfirmReset(false)
                 void resetDemo()
-                close()
+                closeMenu()
               }}
             >
               Ya, reset
@@ -219,8 +256,14 @@ export default function App() {
             <ResetIcon /> Reset demo
           </button>
         )}
-        <MotionOptions />
-        <CompactLabelOptions />
+        {inMenu ? (
+          <>
+            <MotionOptions />
+            <CompactLabelOptions />
+          </>
+        ) : (
+          <MotionControl />
+        )}
       </>
     )
   }
@@ -272,20 +315,7 @@ export default function App() {
             {completedCount} dari 8 tahap
           </span>
         </div>
-        <div className="header-actions">
-          <button type="button" className="btn btn-primary" onClick={() => openEditor()}>
-            <BookIcon /> Editor naskah
-          </button>
-          <TopbarMenu
-            label="Menu"
-            variant="desktop"
-            onToggle={(open) => {
-              if (!open) setConfirmReset(false)
-            }}
-          >
-            {(close) => renderMenuActions(close, false)}
-          </TopbarMenu>
-        </div>
+        <div className="header-actions">{renderHeaderActions(false, () => {})}</div>
         <TopbarMenu
           label="Menu utama"
           variant="mobile"
@@ -293,7 +323,7 @@ export default function App() {
             if (!open) setConfirmReset(false)
           }}
         >
-          {(close) => renderMenuActions(close, true)}
+          {(close) => renderHeaderActions(true, close)}
         </TopbarMenu>
         <input
           ref={fileInput}

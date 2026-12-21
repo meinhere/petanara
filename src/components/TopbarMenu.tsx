@@ -6,6 +6,8 @@ interface TopbarMenuProps {
   label: string
   /** 'desktop': popover rata kanan; 'mobile': panel selebar header. */
   variant: 'desktop' | 'mobile'
+  /** Panel desktop lebih sempit untuk menu dua item (Ekspor/Impor). */
+  compact?: boolean
   /** Dipanggil tiap menu dibuka/ditutup (mis. mereset konfirmasi reset). */
   onToggle?: (open: boolean) => void
   children: (close: () => void) => ReactNode
@@ -16,7 +18,7 @@ interface TopbarMenuProps {
  * item pertama saat dibuka, Escape dan klik luar menutup, fokus
  * kembali ke tombol pemicu setelah Escape.
  */
-export default function TopbarMenu({ label, variant, onToggle, children }: TopbarMenuProps) {
+export default function TopbarMenu({ label, variant, compact = false, onToggle, children }: TopbarMenuProps) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -24,8 +26,16 @@ export default function TopbarMenu({ label, variant, onToggle, children }: Topba
 
   const close = () => setOpen(false)
 
+  // onToggle disimpan di ref: callback inline dari pemanggil berubah
+  // identitas tiap render, dan efek ini tidak boleh berjalan ulang
+  // hanya karena itu (mis. membatalkan konfirmasi reset di topbar).
+  const onToggleRef = useRef(onToggle)
   useEffect(() => {
-    onToggle?.(open)
+    onToggleRef.current = onToggle
+  }, [onToggle])
+
+  useEffect(() => {
+    onToggleRef.current?.(open)
     if (!open) return
     rootRef.current
       ?.querySelector<HTMLElement>('.topbar-menu-panel button')
@@ -47,11 +57,11 @@ export default function TopbarMenu({ label, variant, onToggle, children }: Topba
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, onToggle])
+  }, [open])
 
   return (
     <div
-      className={`topbar-menu topbar-menu-${variant}`}
+      className={`topbar-menu topbar-menu-${variant}${compact ? ' topbar-menu-compact' : ''}`}
       ref={rootRef}
     >
       <button

@@ -17,15 +17,17 @@ import {
 } from '../../lib/manuscript'
 import type { ProjectData, RichTextDocument } from '../../lib/types'
 import { downloadText } from '../publish/download'
-import { RhythmStrip } from '../rhythm/RhythmPanel'
 import {
   BackIcon,
   BookIcon,
+  CheckIcon,
   ChevronDownIcon,
   DownloadIcon,
   FeatherIcon,
   FocusIcon,
+  LayersIcon,
   PlusIcon,
+  TargetIcon,
   TrashIcon,
 } from '../../components/icons'
 
@@ -44,6 +46,10 @@ const SIZE_OPTIONS: { value: ManuscriptSize; label: string }[] = [
 ]
 
 const SIZE_STORAGE_KEY = 'petanara-manuscript-size'
+
+function formatWords(value: number): string {
+  return value.toLocaleString('id-ID')
+}
 
 function loadManuscriptSize(): ManuscriptSize {
   try {
@@ -200,32 +206,46 @@ function EditorPane({
         </div>
 
         <div className="editor-header-row editor-header-meta">
-          <p className="editor-counts" role="status">
-            Scene ini: <strong>{words} kata</strong> · Bab ini:{' '}
-            <strong>{chapterWords} kata</strong> · Total {totalWords} kata
+          <div
+            className="editor-stats"
+            role="status"
+            aria-label={`Scene ini ${words} kata, bab ini ${chapterWords} kata, total ${totalWords} kata${entry.bab === 1 ? `, Bab 1 ${targetPercent}% dari target ${target} kata` : ''}. ${statusText}`}
+          >
+            <span className="stat-chip">
+              <FeatherIcon /> Scene <strong>{formatWords(words)}</strong>
+            </span>
+            <span className="stat-chip">
+              <BookIcon /> Bab <strong>{formatWords(chapterWords)}</strong>
+            </span>
+            <span className="stat-chip">
+              <LayersIcon /> Total <strong>{formatWords(totalWords)}</strong>
+            </span>
             {entry.bab === 1 && (
-              <>
-                {' '}
-                · Bab 1 {targetPercent}% dari target {target} kata
-              </>
+              <span className="stat-chip">
+                <TargetIcon /> Target <strong>{targetPercent}%</strong>
+              </span>
             )}
-          </p>
-          <p className="save-status" role="status">
-            {statusText}
-          </p>
+            <span
+              className={`stat-chip stat-chip-save${saveStatus === 'error' ? ' stat-chip-error' : ''}`}
+            >
+              <CheckIcon /> {shortStatus}
+            </span>
+          </div>
           <div className="editor-size-control" role="group" aria-label="Ukuran teks naskah">
-            <span className="editor-size-label">Teks</span>
-            {SIZE_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={`btn btn-ghost btn-small${header.textSize === option.value ? ' toolbar-active' : ''}`}
-                aria-pressed={header.textSize === option.value}
-                onClick={() => header.onTextSize(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
+            <span className="editor-size-label">Ukuran teks</span>
+            <span className="segmented editor-size-segmented">
+              {SIZE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`segmented-btn${header.textSize === option.value ? ' segmented-active' : ''}`}
+                  aria-pressed={header.textSize === option.value}
+                  onClick={() => header.onTextSize(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </span>
           </div>
         </div>
 
@@ -345,16 +365,6 @@ function EditorPane({
         </p>
       </div>
 
-      <div className="word-indicator" role="status" aria-label="Indikator kata">
-        <span>
-          Scene <strong>{words}</strong>
-        </span>
-        <span>
-          Bab <strong>{chapterWords}</strong>
-        </span>
-        {entry.bab === 1 && <span>Target {targetPercent}%</span>}
-        <span className="word-indicator-status">{shortStatus}</span>
-      </div>
     </section>
   )
 }
@@ -657,8 +667,6 @@ export default function ManuscriptEditor() {
           </div>
         </header>
       )}
-
-      <RhythmStrip />
 
       {entries.length > 0 && (
         <div className="editor-mobile-area">

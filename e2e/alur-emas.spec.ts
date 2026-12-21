@@ -192,7 +192,7 @@ test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', 
   await expect(page.getByRole('heading', { name: /Bab 1 ·/ })).toBeVisible()
   await page.locator('.manuscript-prose').click()
   await page.keyboard.type('Kabut turun ke dermaga sebelum fajar menyingsing.')
-  await expect(page.getByText(/7 kata/).first()).toBeVisible()
+  await expect(page.getByRole('status', { name: /Scene ini 7 kata/ })).toBeVisible()
   await page.waitForTimeout(1600)
   await page.reload()
   await expect(page.getByRole('heading', { name: /Bab 1 ·/ })).toBeVisible()

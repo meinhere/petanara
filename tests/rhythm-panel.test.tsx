@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { RhythmPanel, RhythmStrip } from '../src/features/rhythm/RhythmPanel'
+import { RhythmPanel } from '../src/features/rhythm/RhythmPanel'
 import { useAppStore } from '../src/lib/store'
 import { addDays, jakartaDateKey, type DailySnapshots } from '../src/lib/rhythm'
 
@@ -55,10 +55,4 @@ describe('panel ritme menulis', () => {
     expect(screen.getByText(/Target hari ini tercapai/)).toBeInTheDocument()
   })
 
-  it('strip editor menampilkan ringkasan ritme yang sama', () => {
-    render(<RhythmStrip />)
-    expect(screen.getByText(/Streak 2 hari/)).toBeInTheDocument()
-    expect(screen.getByText(/Bulan ini/)).toBeInTheDocument()
-    expect(screen.getByText('Kalender 30 hari')).toBeInTheDocument()
-  })
 })

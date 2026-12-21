@@ -152,27 +152,3 @@ export function RhythmPanel() {
   )
 }
 
-/** Strip ritme ringkas di editor naskah; kalender bisa dibuka bila perlu. */
-export function RhythmStrip() {
-  const { dailyTarget, todayWords, streak, monthTotal, days } = useRhythm()
-  return (
-    <section className="rhythm-strip" aria-label="Ritme menulis hari ini">
-      <span className="rhythm-streak" role="status">
-        <FlameIcon /> Streak {streak} hari
-      </span>
-      <span className="rhythm-strip-today" role="status">
-        Hari ini <strong>{formatWords(todayWords)}</strong> / {formatWords(dailyTarget)} kata
-      </span>
-      <span className="rhythm-strip-bar">
-        <ProgressBar value={todayWords} max={dailyTarget} label="Kemajuan kata hari ini" />
-      </span>
-      <span className="rhythm-strip-month" role="status">
-        Bulan ini {formatWords(monthTotal)} / {formatWords(MONTHLY_WORD_GOAL)} kata
-      </span>
-      <details className="rhythm-strip-details">
-        <summary>Kalender 30 hari</summary>
-        <RhythmCalendar days={days} />
-      </details>
-    </section>
-  )
-}

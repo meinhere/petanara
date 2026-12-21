@@ -68,11 +68,18 @@ describe('UI editor naskah', () => {
     seedProject()
   })
 
-  it('header sticky memuat judul aktif, hitungan kata, toolbar, dan indikator kata', () => {
+  it('header sticky memuat judul aktif, chip statistik berikon, dan toolbar', () => {
     render(<ManuscriptEditor />)
     expect(screen.getByRole('heading', { name: /Bab 1 · Papan kontrak/ })).toBeInTheDocument()
-    expect(screen.getByText(/Scene ini:/)).toHaveTextContent('7 kata')
-    expect(screen.getByText(/Bab 1 1% dari target 1000 kata/)).toBeInTheDocument()
+    const stats = screen.getByRole('status', { name: /Scene ini 7 kata/ })
+    expect(stats).toHaveTextContent('Scene 7')
+    expect(stats).toHaveTextContent('Bab 7')
+    expect(stats).toHaveTextContent('Total 7')
+    expect(stats).toHaveTextContent('Target 1%')
+    // Editor disederhanakan: tanpa strip ritme/kalender dan tanpa
+    // indikator melayang; statistik hidup di header sticky.
+    expect(screen.queryByText('Kalender 30 hari')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Indikator kata')).not.toBeInTheDocument()
 
     const toolbar = screen.getByRole('toolbar', { name: 'Format teks' })
     expect(toolbar).toBeInTheDocument()
@@ -90,10 +97,6 @@ describe('UI editor naskah', () => {
     }
     expect(screen.getByRole('button', { name: 'Urungkan' })).toBeDisabled()
 
-    const indicator = screen.getByLabelText('Indikator kata')
-    expect(indicator).toHaveTextContent('Scene 7')
-    expect(indicator).toHaveTextContent('Bab 7')
-    expect(indicator).toHaveTextContent('Target 1%')
   })
 
   it('sidebar memisahkan kartu Bab dan Referensi dengan sub-bagian yang bisa dilipat', () => {

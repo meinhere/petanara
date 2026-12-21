@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import {
   resolveMotionEnabled,
   useAppStore,
@@ -5,6 +6,7 @@ import {
   type MotionMode,
 } from '../lib/store'
 import { useMediaQuery } from '../lib/useMediaQuery'
+import { WindIcon } from './icons'
 
 const MOTION_OPTIONS: { value: MotionMode; label: string; hint: string }[] = [
   { value: 'auto', label: 'Otomatis', hint: 'Ikuti pengaturan perangkat' },
@@ -18,7 +20,7 @@ const COMPACT_OPTIONS: { value: CompactLabelsMode; label: string }[] = [
   { value: 'off', label: 'Label penuh' },
 ]
 
-/** Kelompok pilihan Gerakan pulau (dipakai dropdown Menu & menu HP). */
+/** Kelompok pilihan Gerakan pulau (dipakai dropdown desktop & menu HP). */
 export function MotionOptions() {
   const motionMode = useAppStore((state) => state.motionMode)
   const setMotionMode = useAppStore((state) => state.setMotionMode)
@@ -51,7 +53,7 @@ export function MotionOptions() {
   )
 }
 
-/** Kelompok pilihan Label ringkas (dipakai dropdown Menu & menu HP). */
+/** Kelompok pilihan Label ringkas (dipakai dropdown desktop & menu HP). */
 export function CompactLabelOptions() {
   const compactLabels = useAppStore((state) => state.compactLabels)
   const setCompactLabels = useAppStore((state) => state.setCompactLabels)
@@ -71,6 +73,60 @@ export function CompactLabelOptions() {
           </button>
         ))}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Tombol ikon Gerakan pulau di topbar desktop: membuka dropdown kecil
+ * berisi pilihan gerakan dan label. Di HP kontrol yang sama tinggal
+ * di menu hamburger.
+ */
+export default function MotionControl() {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        buttonRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div className="motion-control" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="icon-btn"
+        aria-label="Pengaturan gerakan pulau dan label"
+        aria-haspopup="true"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <WindIcon />
+      </button>
+      {open && (
+        <div className="motion-popover" role="group" aria-label="Pengaturan gerakan dan label">
+          <MotionOptions />
+          <CompactLabelOptions />
+        </div>
+      )}
     </div>
   )
 }
