@@ -44,7 +44,9 @@ describe('panel tahap 1', () => {
 
   it('menampilkan kartu mentor dengan tombol salin prompt', () => {
     render(<StagePanel />)
-    expect(screen.getByText('Mentor PetaNara')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Nara, mentor menulismu' }),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Salin prompt/ })).toBeInTheDocument()
   })
 })

@@ -1,5 +1,5 @@
 /**
- * Placeholder modul manuscript-editor (FR-5 SPEC).
- * Editor bab TipTap dibangun setelah tahap 3–5; irisan ini berhenti di peta + wizard.
+ * Modul manuscript-editor (FR-5 SPEC): editor TipTap per scene/bab.
+ * Komponen dimuat lazy dari App agar chunk editor terpisah dari peta.
  */
-export const MANUSCRIPT_PLACEHOLDER = true
+export { default } from './ManuscriptEditor'

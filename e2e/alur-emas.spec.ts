@@ -61,3 +61,173 @@ test('peta 3D termuat dengan delapan label lokasi', async ({ page }) => {
   }
   await expect(page.locator('canvas')).toBeVisible()
 })
+
+test('zoom in/out: klik tempat membuka panel, klik lagi menutup dan kamera pulang', async ({
+  page,
+}) => {
+  // Render WebGL perangkat lunak di lingkungan uji lambat; beri ruang ekstra.
+  test.setTimeout(120_000)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Lihat peta dulu' }).click()
+
+  const dermaga = page.getByRole('button', { name: /Tahap 1 dari 8: Dermaga Premis/ }).first()
+  // Label peta bergerak mengikuti proyeksi 3D tiap frame; peristiwa klik
+  // dikirim langsung ke elemen agar uji tidak bergantung pada hit-test
+  // koordinat yang bergerak (pengguna nyata mengklik label yang sama).
+  await dermaga.dispatchEvent('click')
+  await expect(page.getByRole('heading', { name: 'Dermaga Premis' })).toBeVisible()
+  await page.waitForTimeout(2500)
+
+  // Klik tempat yang sama sekali lagi: panel tertutup, pulau utuh lagi.
+  await dermaga.dispatchEvent('click')
+  await expect(page.getByRole('heading', { name: 'Dermaga Premis' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Lihat seluruh pulau' })).toBeVisible()
+  await expect(dermaga).toBeVisible()
+
+  // Klik lagi membuka kembali; tombol tutup panel juga memulangkan kamera.
+  await page.waitForTimeout(2500)
+  await dermaga.dispatchEvent('click')
+  await expect(page.getByRole('heading', { name: 'Dermaga Premis' })).toBeVisible()
+  // Peristiwa klik langsung: render WebGL perangkat lunak membuat
+  // pemeriksaan stabilitas Playwright tidak andal di halaman peta.
+  await page.getByRole('button', { name: 'Tutup panel tahap' }).dispatchEvent('click')
+  await expect(page.getByRole('heading', { name: 'Dermaga Premis' })).toBeHidden()
+})
+
+test('alur emas 0/8 ke 6/8: tahap 3–5, editor naskah, dan target bab 1', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Pakai mode 2D' }).click()
+  await page.getByRole('button', { name: /Tahap 1 dari 8: Dermaga Premis/ }).click()
+
+  await page.getByLabel(/Logline/).fill(
+    'Seorang penjaga mercusuar harus menyalakan api terakhir sebelum armada bayangan tiba.',
+  )
+  await page.getByLabel(/^Tema$/).fill('keberanian melepaskan masa lalu')
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Gunung Dunia/ }).click()
+  await expect(page.getByRole('heading', { name: 'Gunung Dunia' })).toBeVisible()
+
+  await page.getByLabel(/Aturan dunia/).fill('Setiap mantra menghapus satu ingatan pemakainya.')
+  await page.getByLabel(/Lokasi penting 1/).fill('Mercusuar Terakhir')
+  await page.getByLabel(/Lokasi penting 2/).fill('Kota Garam')
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Kota Karakter/ }).click()
+  await expect(page.getByRole('heading', { name: 'Kota Karakter' })).toBeVisible()
+
+  // Tahap 3: protagonis + antagonis.
+  await page.getByRole('button', { name: 'Tambah protagonis' }).click()
+  await page.getByLabel(/Nama protagonis/).fill('Nara')
+  await page.getByLabel(/Keinginan Nara/).fill('membuktikan dirinya layak menjaga mercusuar')
+  await page.getByRole('button', { name: 'Tambah antagonis' }).click()
+  await page.getByLabel(/Nama antagonis/).fill('Sang Laksamana')
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Menara Plot/ }).click()
+  await expect(page.getByRole('heading', { name: 'Menara Plot' })).toBeVisible()
+  await expect(page.getByText('3 dari 8 tahap')).toBeVisible()
+
+  // Tahap 4: 8 beat + outline 2 bab.
+  const beats: [string, string][] = [
+    ['Dunia Awal', 'Nara menjaga mercusuar yang hampir tidak pernah menyala.'],
+    ['Panggilan', 'Armada bayangan terlihat di cakrawala saat fajar.'],
+    ['Keraguan', 'Nara takut api mercusuar menuntut ingatan tentang ibunya.'],
+    ['Titik Balik', 'Api padam total dan Nara tidak bisa lagi menunggu.'],
+    ['Ujian Tengah', 'Nara menyalakan api kecil dan kehilangan ingatan pertamanya.'],
+    ['Titik Terendah', 'Kota Garam menyerah dan Nara ditinggal penjaga lama.'],
+    ['Klimaks', 'Nara menyalakan api terakhir dengan ingatan tentang ibunya.'],
+    ['Resolusi', 'Mercusuar menyala dan Nara belajar hidup tanpa ingatan itu.'],
+  ]
+  for (const [index, [label, text]] of beats.entries()) {
+    await page.getByLabel(new RegExp(`Beat ${index + 1}: ${label}`)).fill(text)
+  }
+  await page.getByRole('button', { name: 'Tambah bab outline' }).click()
+  await page.getByRole('button', { name: 'Tambah bab outline' }).click()
+  await page.getByLabel(/Judul kerja bab 1/).fill('Kabut pertama')
+  await page.getByLabel(/Isi bab 1/).fill('Nara menyalakan api sebelum senja.')
+  await page.getByLabel(/Judul kerja bab 2/).fill('Armada tiba')
+  await page.getByLabel(/Isi bab 2/).fill('Layar hitam muncul di cakrawala.')
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Hutan Scene/ }).click()
+  await expect(page.getByRole('heading', { name: 'Hutan Scene' })).toBeVisible()
+  await expect(page.getByText('4 dari 8 tahap')).toBeVisible()
+
+  // Tahap 5: 3 kartu scene bab 1 bertujuan + berkonflik.
+  const scenes: [string, string, string][] = [
+    ['Kabut turun', 'menyalakan api sebelum senja', 'sumbu basah oleh kabut'],
+    ['Api padam', 'mencari sumbu kering', 'penjaga lama melarangnya naik'],
+    ['Pilihan pertama', 'memilih ingatan yang dikorbankan', 'api menuntut harga'],
+  ]
+  for (const [index, [judul, tujuan, konflik]] of scenes.entries()) {
+    await page.getByRole('button', { name: 'Tambah scene di bab 1' }).click()
+    const card = page.getByRole('article', {
+      name: new RegExp(`Kartu Scene ${index + 1} bab 1`),
+    })
+    await card.getByLabel(/Tujuan scene/).fill(tujuan)
+    await card.getByLabel(/Konflik \(halangan\)/).fill(konflik)
+    await card.getByLabel(new RegExp(`Judul Scene ${index + 1} bab 1`)).fill(judul)
+  }
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Perpustakaan Draft/ }).click()
+  await expect(page.getByRole('heading', { name: 'Perpustakaan Draft' })).toBeVisible()
+  await expect(page.getByText('5 dari 8 tahap')).toBeVisible()
+
+  // Reload: karakter, beat, outline, dan scene bertahan.
+  await page.waitForTimeout(1200)
+  await page.reload()
+  await expect(page.getByText('5 dari 8 tahap')).toBeVisible()
+  await page.getByRole('button', { name: /Tahap 5 dari 8: Hutan Scene/ }).first().click()
+  await expect(page.getByRole('heading', { name: 'Hutan Scene' })).toBeVisible()
+  await expect(page.getByLabel(/Tujuan scene/).first()).toHaveValue(
+    'menyalakan api sebelum senja',
+  )
+
+  // Editor: tulis scene pertama, reload, teks bertahan, ekspor .md berisi teks.
+  const writeButton = page.getByRole('button', { name: 'Tulis scene ini' }).first()
+  await writeButton.scrollIntoViewIfNeeded()
+  await writeButton.click({ force: true })
+  await expect(page.getByRole('heading', { name: 'Editor naskah' })).toBeVisible()
+  await page.locator('.manuscript-prose').click()
+  await page.keyboard.type('Kabut turun ke dermaga sebelum fajar menyingsing.')
+  await expect(page.getByText(/7 kata/).first()).toBeVisible()
+  await page.waitForTimeout(1600)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Editor naskah' })).toBeVisible()
+  await expect(page.locator('.manuscript-prose')).toContainText(
+    'Kabut turun ke dermaga sebelum fajar menyingsing.',
+  )
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Ekspor \.md/ }).click(),
+  ])
+  const stream = await download.createReadStream()
+  const decoder = new TextDecoder()
+  let exported = ''
+  for await (const chunk of stream) {
+    exported += decoder.decode(chunk as Uint8Array, { stream: true })
+  }
+  exported += decoder.decode()
+  expect(exported).toContain('Bab 1 — Kabut pertama')
+  expect(exported).toContain('Kabut turun ke dermaga sebelum fajar menyingsing.')
+
+  // Tahap 6: target 5 kata tercapai oleh 7 kata di editor.
+  await page.getByRole('button', { name: 'Kembali ke peta' }).click()
+  await page
+    .getByRole('button', { name: /Tahap 6 dari 8: Perpustakaan Draft/ })
+    .first()
+    .click()
+  await expect(page.getByRole('heading', { name: 'Perpustakaan Draft' })).toBeVisible()
+  await page.getByLabel(/Target kata bab 1/).fill('5')
+  await expect(page.getByText(/7 dari 5 kata/)).toBeVisible()
+  await page.getByRole('button', { name: /Selesaikan & lanjut ke Cermin Revisi/ }).click()
+  await expect(page.getByText('6 dari 8 tahap')).toBeVisible()
+})
+
+test('rute editor tidak memuat chunk three.js dan tidak me-render Canvas', async ({
+  page,
+}) => {
+  const requested: string[] = []
+  page.on('request', (request) => requested.push(request.url()))
+  await page.goto('/#editor')
+  await expect(page.getByRole('heading', { name: 'Editor naskah' })).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+  expect(requested.some((url) => url.includes('ManuscriptEditor-'))).toBe(true)
+  expect(requested.some((url) => url.includes('three-'))).toBe(false)
+  expect(requested.some((url) => url.includes('JourneyMap-'))).toBe(false)
+})

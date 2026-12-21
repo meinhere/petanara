@@ -6,6 +6,7 @@ import { Butterflies } from './Butterflies'
 import { Clouds } from './Clouds'
 import { Fireflies } from './Fireflies'
 import { Leaves } from './Leaves'
+import { SeaLife } from './SeaLife'
 import { Smoke } from './Smoke'
 import { Sparkles } from './Sparkles'
 
@@ -27,6 +28,7 @@ export function AmbientLife() {
   return (
     <group>
       <AnimatedWater motionEnabled={motionEnabled} night={night} />
+      <SeaLife motionEnabled={motionEnabled} />
       <Clouds motionEnabled={motionEnabled} narrow={narrow} />
       <Birds motionEnabled={motionEnabled} />
       <Butterflies motionEnabled={motionEnabled} />

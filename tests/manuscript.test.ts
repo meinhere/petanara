@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildManuscriptExport,
+  chapterOneWordCount,
+  countWords,
+  manuscriptFilename,
+  textToDoc,
+  totalWordCount,
+} from '../src/lib/manuscript'
+import { createEmptyState, type ProjectData } from '../src/lib/types'
+
+function projectWithScenes(): ProjectData {
+  const project = createEmptyState().project
+  project.judul = 'Api Terakhir di Mercusuar'
+  project.outline = [
+    { id: 'bab1', judul: 'Kabut pertama', isi: 'Nara menyalakan api.', content: { doc: null, text: '' } },
+    { id: 'bab2', judul: 'Armada tiba', isi: 'Layar hitam muncul.', content: { doc: null, text: '' } },
+  ]
+  project.scenes = [
+    {
+      id: 's2', babId: 'bab1', urutan: 2, judul: 'Api padam', lokasi: '', tujuan: 'x',
+      halangan: '', hasil: '', content: { doc: null, text: 'Api itu padam sebelum senja.' },
+    },
+    {
+      id: 's1', babId: 'bab1', urutan: 1, judul: 'Kabut turun', lokasi: '', tujuan: 'x',
+      halangan: '', hasil: '', content: { doc: null, text: 'Kabut turun ke dermaga.' },
+    },
+    {
+      id: 's3', babId: 'bab2', urutan: 1, judul: 'Layar hitam', lokasi: '', tujuan: 'x',
+      halangan: '', hasil: '', content: { doc: null, text: 'Layar hitam muncul di cakrawala.' },
+    },
+  ]
+  return project
+}
+
+describe('hitung kata', () => {
+  it('menghitung kata Indonesia termasuk kata bertanda hubung', () => {
+    expect(countWords('Kabut turun ke dermaga.')).toBe(4)
+    expect(countWords('anak-anak bermain-main di tepi pantai')).toBe(5)
+    expect(countWords('  \n\n ')).toBe(0)
+    expect(countWords('Bab 1: api terakhir!')).toBe(4)
+  })
+
+  it('menghitung kata bab 1 dan total dari scene', () => {
+    const project = projectWithScenes()
+    expect(chapterOneWordCount(project)).toBe(9)
+    expect(totalWordCount(project)).toBe(14)
+  })
+})
+
+describe('ekspor naskah', () => {
+  it('menyusun .md per bab dan scene berurutan', () => {
+    const md = buildManuscriptExport(projectWithScenes(), 'md')
+    expect(md).toContain('# Api Terakhir di Mercusuar')
+    expect(md).toContain('## Bab 1 — Kabut pertama')
+    expect(md.indexOf('## Bab 1')).toBeLessThan(md.indexOf('### Kabut turun'))
+    expect(md.indexOf('Kabut turun ke dermaga.')).toBeLessThan(
+      md.indexOf('Api itu padam sebelum senja.'),
+    )
+    expect(md).toContain('## Bab 2 — Armada tiba')
+    expect(md).toContain('Layar hitam muncul di cakrawala.')
+  })
+
+  it('menyusun .txt dengan judul bab kapital', () => {
+    const txt = buildManuscriptExport(projectWithScenes(), 'txt')
+    expect(txt).toContain('API TERAKHIR DI MERCUSUAR')
+    expect(txt).toContain('BAB 1 — KABUT PERTAMA')
+    expect(txt).toContain('Kabut turun')
+  })
+
+  it('nama berkas berasal dari judul atau logline', () => {
+    const project = projectWithScenes()
+    expect(manuscriptFilename(project, 'md')).toBe('api-terakhir-di-mercusuar.md')
+    project.judul = ''
+    project.logline = 'Seorang penjaga mercusuar harus menyalakan api terakhir.'
+    expect(manuscriptFilename(project, 'txt')).toBe(
+      'seorang-penjaga-mercusuar-harus-menyalakan-api.txt',
+    )
+  })
+
+  it('naskah kosong tetap menghasilkan berkas yang jujur', () => {
+    const md = buildManuscriptExport(createEmptyState().project, 'md')
+    expect(md).toContain('(Naskah masih kosong.)')
+  })
+})
+
+describe('textToDoc', () => {
+  it('mengubah paragraf teks polos menjadi dokumen TipTap', () => {
+    const doc = textToDoc('Paragraf satu.\n\nParagraf dua.')
+    expect(doc.type).toBe('doc')
+    expect(doc.content).toHaveLength(2)
+    expect(doc.content?.[0]?.content?.[0]?.text).toBe('Paragraf satu.')
+  })
+})

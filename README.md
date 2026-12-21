@@ -4,13 +4,16 @@ Website 3D proses pembuatan novel fiksi berbahasa Indonesia. Delapan lokasi di p
 
 ## Status
 
-Prototipe produksi minggu 1 (hasil porting dari prototipe Space, 21 Desember 2026):
+Nama produk **PetaNara** dan mentor di dalam produk bernama **Nara** — keduanya final (keputusan Sabil, 21 Desember 2026).
 
-- Pulau 3D prosedural (React Three Fiber) dengan 8 node tahap, jalur progress emas, kamera terbang, dan label yang dijepit ke viewport.
-- Tahap 1 (Dermaga Premis) dan Tahap 2 (Gunung Dunia) bisa dimainkan penuh; Tahap 3–8 berupa pratinjau tujuan + syarat membuka.
-- Kartu Mentor PetaNara dengan tombol salin prompt terisi data pengguna.
-- Persistensi IndexedDB (tanpa akun, tanpa server), ekspor-impor JSON, mode 2D, mode Atlas Malam, reset demo.
-- Belum termasuk: editor manuskrip, story bible penuh, ekspor PDF/EPUB, wiki publik (menyusul sesuai `docs/SPEC.md`).
+Prototipe produksi (hasil porting dari prototipe Space, 21 Desember 2026):
+
+- Pulau 3D prosedural (React Three Fiber) dengan 8 node tahap, jalur progress emas, kamera terbang zoom in/out per tempat, label pin/declutter, dan kehidupan ambient (air, awan, burung, ikan melompat, kapal layar).
+- Tahap 1–6 bisa dimainkan penuh: premis, dunia, karakter (kartu tokoh + relasi), plot (8 beat + outline bab), scene (kartu per bab outline), dan draft (target kata bab 1). Tahap 7–8 berupa pratinjau.
+- Editor naskah TipTap layar penuh (chunk terpisah dari peta 3D): bab editor = bab outline, scene menjadi bagian naskah, autosave IndexedDB, hitung kata, mode fokus, ekspor .md/.txt.
+- Kartu Nara, mentor menulismu, dengan prompt siap salin terisi data pengguna (3 varian per tahap 3–5).
+- Persistensi IndexedDB skema v2 dengan migrasi dari v1 (tanpa akun, tanpa server), ekspor-impor JSON (format lama tetap diterima), mode 2D, mode Atlas Malam, reset demo.
+- Belum termasuk: revisi terpandu (tahap 7), ekspor PDF/EPUB dan wiki publik (tahap 8) — menyusul sesuai `docs/SPEC.md`.
 
 ## Cara menjalankan
 
@@ -77,4 +80,4 @@ Preview Vercel siap tanpa perubahan manual (`vercel.json` sudah termasuk):
 
 ## Privasi
 
-Semua data proyek tersimpan lokal di IndexedDB perangkat pengguna. Tidak ada akun, tidak ada analitik, tidak ada data yang dikirim ke server. Karya pengguna tidak dipakai melatih model AI; mentor hanya memberi prompt yang disalin manual oleh pengguna.
+Semua data proyek tersimpan lokal di IndexedDB perangkat pengguna. Tidak ada akun, tidak ada analitik, tidak ada data yang dikirim ke server. Karya pengguna tidak dipakai melatih model AI; Nara hanya memberi prompt yang disalin manual oleh pengguna, dan editor tidak pernah mengubah tulisan pengguna sendiri.

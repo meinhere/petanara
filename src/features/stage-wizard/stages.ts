@@ -1,4 +1,27 @@
-import type { ProjectData, StageId, StageState } from '../../lib/types'
+import type { PlotBeatId, ProjectData, StageId, StageState } from '../../lib/types'
+import {
+  chapterOneWordCount,
+  firstChapterScenes,
+  qualifyingFirstChapterScenes,
+} from '../../lib/manuscript'
+
+export interface PlotBeatDef {
+  id: PlotBeatId
+  label: string
+  hint: string
+}
+
+/** Delapan beat kunci Menara Plot, urutan tetap. */
+export const PLOT_BEATS: PlotBeatDef[] = [
+  { id: 'dunia-awal', label: 'Dunia Awal', hint: 'Hidup tokoh sebelum segalanya berubah.' },
+  { id: 'panggilan', label: 'Panggilan', hint: 'Peristiwa yang memaksanya bergerak.' },
+  { id: 'keraguan', label: 'Keraguan', hint: 'Alasan ia ingin menolak atau gagal pertama kali.' },
+  { id: 'titik-balik', label: 'Titik Balik', hint: 'Ia masuk dunia baru dan tidak bisa kembali.' },
+  { id: 'ujian-tengah', label: 'Ujian Tengah', hint: 'Taruhan naik; kemenangan semu atau kekalahan semu.' },
+  { id: 'titik-terendah', label: 'Titik Terendah', hint: 'Semua yang ia pegang runtuh.' },
+  { id: 'klimaks', label: 'Klimaks', hint: 'Pilihan terakhir yang hanya bisa diambil tokoh yang sudah berubah.' },
+  { id: 'resolusi', label: 'Resolusi', hint: 'Dunia baru setelah pilihan itu.' },
+]
 
 export interface ChecklistItem {
   id: string
@@ -122,9 +145,55 @@ export const STAGES: Stage[] = [
     ],
     example:
       'Nara ingin membuktikan dirinya layak menjaga mercusuar, padahal yang ia butuhkan adalah berani melepaskan ingatan yang menahannya.',
-    checklist: [],
-    completionRule: 'Selesai bila protagonis + antagonis terisi.',
-    playable: false,
+    checklist: [
+      {
+        id: 'nama-protagonis',
+        label: 'nama protagonis terisi',
+        required: true,
+        test: (p) =>
+          p.characters.some((c) => c.peran === 'protagonis' && filled(c.nama)),
+      },
+      {
+        id: 'keinginan-protagonis',
+        label: 'keinginan protagonis terisi',
+        required: true,
+        test: (p) =>
+          p.characters.some((c) => c.peran === 'protagonis' && filled(c.keinginan)),
+      },
+      {
+        id: 'nama-antagonis',
+        label: 'nama antagonis terisi',
+        required: true,
+        test: (p) =>
+          p.characters.some((c) => c.peran === 'antagonis' && filled(c.nama)),
+      },
+      {
+        id: 'kebutuhan-luka',
+        label: 'kebutuhan dan luka protagonis terisi (bonus)',
+        required: false,
+        test: (p) =>
+          p.characters.some(
+            (c) =>
+              c.peran === 'protagonis' && filled(c.kebutuhan) && filled(c.luka),
+          ),
+      },
+      {
+        id: 'pendukung',
+        label: 'satu tokoh pendukung bernama terisi (bonus)',
+        required: false,
+        test: (p) =>
+          p.characters.some((c) => c.peran === 'pendukung' && filled(c.nama)),
+      },
+      {
+        id: 'relasi',
+        label: 'relasi antar-tokoh terisi (bonus)',
+        required: false,
+        test: (p) => p.characters.some((c) => filled(c.relasi)),
+      },
+    ],
+    completionRule:
+      'Selesai bila nama + keinginan protagonis dan nama antagonis terisi.',
+    playable: true,
   },
   {
     id: 'menara-plot',
@@ -138,9 +207,23 @@ export const STAGES: Stage[] = [
     ],
     example:
       'Babak 1: armada bayangan terlihat di cakrawala. Babak 2: api mercusuar padam dan Nara kehilangan ingatan pertamanya. Babak 3: Nara memilih menyalakan api dengan ingatan tentang ibunya.',
-    checklist: [],
-    completionRule: 'Selesai bila 8 beat kunci terisi.',
-    playable: false,
+    checklist: [
+      ...PLOT_BEATS.map((beat) => ({
+        id: `beat-${beat.id}`,
+        label: `beat ${beat.label} terisi`,
+        required: true,
+        test: (p: ProjectData) => filled(p.plotBeats[beat.id], 10),
+      })),
+      {
+        id: 'outline-3-bab',
+        label: 'outline minimal 3 bab (bonus)',
+        required: false,
+        test: (p: ProjectData) => p.outline.length >= 3,
+      },
+    ],
+    completionRule:
+      'Selesai bila 8 beat kunci terisi (masing-masing minimal 10 karakter). Outline bab disiapkan di sini untuk tahap berikutnya.',
+    playable: true,
   },
   {
     id: 'hutan-scene',
@@ -154,9 +237,40 @@ export const STAGES: Stage[] = [
     ],
     example:
       'Scene: Nara naik ke ruang api (POV Nara). Tujuan: menyalakan api sebelum senja. Halangan: sumbu basah dan penjaga lama melarangnya. Hasil: api menyala, tetapi Nara lupa wajah ayahnya.',
-    checklist: [],
-    completionRule: 'Selesai bila bab 1 punya minimal 3 kartu scene.',
-    playable: false,
+    checklist: [
+      {
+        id: 'scene-bab1-jumlah',
+        label: 'bab pertama outline punya minimal 3 kartu scene',
+        required: true,
+        test: (p: ProjectData) => firstChapterScenes(p).length >= 3,
+      },
+      ...[1, 2, 3].map((n) => ({
+        id: `scene-bab1-${n}`,
+        label: `kartu scene bab 1 ke-${n} punya tujuan dan konflik`,
+        required: true,
+        test: (p: ProjectData) => qualifyingFirstChapterScenes(p).length >= n,
+      })),
+      {
+        id: 'scene-bab1-pov',
+        label: 'POV terisi di semua kartu bab 1 (bonus)',
+        required: false,
+        test: (p: ProjectData) => {
+          const cards = firstChapterScenes(p)
+          return cards.length > 0 && cards.every((scene) => Boolean(scene.povCharacterId))
+        },
+      },
+      {
+        id: 'scene-bab2',
+        label: 'kartu scene untuk bab 2 (bonus)',
+        required: false,
+        test: (p: ProjectData) =>
+          p.outline[1] !== undefined &&
+          p.scenes.some((scene) => scene.babId === p.outline[1]!.id),
+      },
+    ],
+    completionRule:
+      'Selesai bila bab pertama outline punya minimal 3 kartu scene dan tiap kartu wajib bab 1 punya tujuan + konflik terisi.',
+    playable: true,
   },
   {
     id: 'perpustakaan-draft',
@@ -169,9 +283,24 @@ export const STAGES: Stage[] = [
     ],
     example:
       'Target 400 kata per hari setelah magrib. Bab 1 dibuka dengan kabut turun ke dermaga sebelum fajar.',
-    checklist: [],
-    completionRule: 'Milestone tercapai bila bab 1 mencapai target kata yang kamu tetapkan sendiri.',
-    playable: false,
+    checklist: [
+      {
+        id: 'target-bab1',
+        label: 'target kata bab 1 ditetapkan',
+        required: true,
+        test: (p) => p.manuscript.targetBab1Kata > 0,
+      },
+      {
+        id: 'kata-bab1',
+        label: 'kata bab 1 mencapai target',
+        required: true,
+        test: (p) =>
+          p.manuscript.targetBab1Kata > 0 &&
+          chapterOneWordCount(p) >= p.manuscript.targetBab1Kata,
+      },
+    ],
+    completionRule: 'Selesai bila kata bab 1 di editor mencapai target yang kamu tetapkan.',
+    playable: true,
   },
   {
     id: 'cermin-revisi',

@@ -101,8 +101,8 @@ Garis putus-putus mengikuti kontur pulau; segmen selesai berwarna `--gold` menya
 - Desktop: panel kanan 420px meluncur masuk setelah kamera tiba. HP: bottom sheet dengan handle, bisa ditarik penuh.
 - Isi berurutan: nama lokasi (Cinzel) → tujuan satu kalimat → pertanyaan wizard → contoh isian (dapat dilipat) → checklist → kartu mentor → tombol langkah berikutnya yang menyebut tujuan ("Lanjut ke Kota Karakter").
 
-### Kartu mentor
-Permukaan `--surface`, aksen kiri emas 3px, avatar bulat sederhana (bukan wajah realistis), teks pertanyaan dalam Cormorant Garamond miring untuk kutipan, tombol "Salin prompt" sekunder. Nada: bertanya dan menyemangati, tidak pernah mengklaim menuliskan bab pengguna.
+### Kartu mentor (Nara)
+Mentor di dalam produk bernama **Nara** (final, 21 Desember 2026); kartu berjudul "Nara — mentor menulismu". Permukaan `--surface`, aksen kiri emas 3px, avatar bulat sederhana (bukan wajah realistis), teks pertanyaan dalam Cormorant Garamond miring untuk kutipan, tombol "Salin prompt untuk Nara" sekunder. Nada: bertanya dan menyemangati, tidak pernah mengklaim menuliskan bab pengguna.
 
 ### Checklist tahap
 Kotak centang besar (24px), item selesai dicoret halus + stempel mini. Checklist inti menentukan status selesai; item opsional ditandai "bonus".

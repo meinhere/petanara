@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  resolveMotionEnabled,
   useAppStore,
   type CompactLabelsMode,
   type MotionMode,
 } from '../lib/store'
+import { useMediaQuery } from '../lib/useMediaQuery'
 import { WindIcon } from './icons'
 
 const MOTION_OPTIONS: { value: MotionMode; label: string; hint: string }[] = [
@@ -22,6 +24,8 @@ const COMPACT_OPTIONS: { value: CompactLabelsMode; label: string }[] = [
 export function MotionOptions() {
   const motionMode = useAppStore((state) => state.motionMode)
   const setMotionMode = useAppStore((state) => state.setMotionMode)
+  const prefersReduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const effective = resolveMotionEnabled(motionMode, prefersReduced)
   return (
     <div className="settings-group" role="group" aria-label="Gerakan pulau">
       <p className="settings-title">Gerakan pulau</p>
@@ -39,6 +43,12 @@ export function MotionOptions() {
           </button>
         ))}
       </div>
+      <p className="settings-effective" role="status">
+        Keadaan efektif: {effective ? 'pulau bergerak' : 'pulau diam'}
+        {motionMode === 'auto' && prefersReduced
+          ? ' (perangkat meminta kurangi gerakan)'
+          : ''}
+      </p>
     </div>
   )
 }

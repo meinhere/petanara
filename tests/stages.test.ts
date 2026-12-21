@@ -60,8 +60,121 @@ describe('aturan penyelesaian tahap', () => {
     expect(canComplete(stage, complete)).toBe(true)
   })
 
-  it('tahap pratinjau tidak bisa diselesaikan dari wizard', () => {
-    expect(canComplete(getStage('kota-karakter'), project())).toBe(false)
+  it('tahap 3 butuh nama + keinginan protagonis dan nama antagonis', () => {
+    const stage = getStage('kota-karakter')
+    expect(missingRequirements(stage, project())).toEqual([
+      'nama protagonis terisi',
+      'keinginan protagonis terisi',
+      'nama antagonis terisi',
+    ])
+    const onlyProtagonist = project({
+      characters: [
+        {
+          id: 'k1', nama: 'Nara', peran: 'protagonis', keinginan: 'menjaga mercusuar',
+          kebutuhan: '', luka: '', kebohongan: '', relasi: '', catatan: '',
+        },
+      ],
+    })
+    expect(missingRequirements(stage, onlyProtagonist)).toEqual([
+      'nama antagonis terisi',
+    ])
+    const complete = project({
+      characters: [
+        ...onlyProtagonist.characters,
+        {
+          id: 'k2', nama: 'Sang Laksamana', peran: 'antagonis', keinginan: '',
+          kebutuhan: '', luka: '', kebohongan: '', relasi: '', catatan: '',
+        },
+      ],
+    })
+    expect(canComplete(stage, complete)).toBe(true)
+  })
+
+  it('tahap 4 butuh 8 beat masing-masing minimal 10 karakter', () => {
+    const stage = getStage('menara-plot')
+    const beats = { ...project().plotBeats }
+    for (const key of Object.keys(beats) as (keyof typeof beats)[]) {
+      beats[key] = 'Peristiwa penting yang mengubah arah cerita.'
+    }
+    expect(canComplete(stage, project({ plotBeats: beats }))).toBe(true)
+    beats.klimaks = 'pendek'
+    expect(missingRequirements(stage, project({ plotBeats: beats }))).toEqual([
+      'beat Klimaks terisi',
+    ])
+  })
+
+  it('tahap 5 butuh 3 kartu scene bab pertama outline, tiap kartu bertujuan dan berkonflik', () => {
+    const stage = getStage('hutan-scene')
+    const outline = [
+      { id: 'bab1', judul: 'Kabut pertama', isi: 'Nara menyalakan api.', content: { doc: null, text: '' } },
+      { id: 'bab2', judul: 'Armada tiba', isi: 'Layar hitam muncul.', content: { doc: null, text: '' } },
+    ]
+    const scene = (
+      id: string, babId: string, urutan: number, tujuan: string, halangan: string,
+    ) => ({
+      id, babId, urutan, judul: id, lokasi: '', tujuan, halangan, hasil: '',
+      content: { doc: null, text: '' },
+    })
+    expect(missingRequirements(stage, project({ outline }))).toEqual([
+      'bab pertama outline punya minimal 3 kartu scene',
+      'kartu scene bab 1 ke-1 punya tujuan dan konflik',
+      'kartu scene bab 1 ke-2 punya tujuan dan konflik',
+      'kartu scene bab 1 ke-3 punya tujuan dan konflik',
+    ])
+    const two = project({
+      outline,
+      scenes: [
+        scene('s1', 'bab1', 1, 'menyalakan api', 'sumbu basah'),
+        scene('s2', 'bab1', 2, 'mencari sumbu', 'penjaga melarang'),
+      ],
+    })
+    expect(missingRequirements(stage, two)).toEqual([
+      'bab pertama outline punya minimal 3 kartu scene',
+      'kartu scene bab 1 ke-3 punya tujuan dan konflik',
+    ])
+    // Kartu ketiga tanpa konflik belum memenuhi syarat.
+    const noConflict = project({
+      outline,
+      scenes: [...two.scenes, scene('s3', 'bab1', 3, 'memilih ingatan', '')],
+    })
+    expect(missingRequirements(stage, noConflict)).toEqual([
+      'kartu scene bab 1 ke-3 punya tujuan dan konflik',
+    ])
+    const three = project({
+      outline,
+      scenes: [...two.scenes, scene('s3', 'bab1', 3, 'memilih ingatan', 'api menuntut harga')],
+    })
+    expect(canComplete(stage, three)).toBe(true)
+    // Scene bab 2 tidak ikut menghitung syarat bab 1.
+    const wrongChapter = project({
+      outline,
+      scenes: [...two.scenes, scene('s3', 'bab2', 1, 'tujuan', 'konflik')],
+    })
+    expect(canComplete(stage, wrongChapter)).toBe(false)
+  })
+
+  it('tahap 6 selesai bila kata bab 1 mencapai target pengguna', () => {
+    const stage = getStage('perpustakaan-draft')
+    const base = project({
+      outline: [
+        { id: 'bab1', judul: 'Kabut', isi: '', content: { doc: null, text: '' } },
+      ],
+      scenes: [
+        {
+          id: 's1', babId: 'bab1', urutan: 1, judul: 'Kabut', lokasi: '', tujuan: 'x',
+          halangan: '', hasil: '', content: { doc: null, text: 'satu dua tiga empat' },
+        },
+      ],
+    })
+    base.manuscript.targetBab1Kata = 5
+    expect(missingRequirements(stage, base)).toEqual(['kata bab 1 mencapai target'])
+    base.scenes[0]!.content.text = 'satu dua tiga empat lima'
+    expect(canComplete(stage, base)).toBe(true)
+  })
+
+  it('tahap pratinjau 7–8 tidak bisa diselesaikan dari wizard', () => {
+    expect(canComplete(getStage('cermin-revisi'), project())).toBe(false)
+    expect(canComplete(getStage('gerbang-terbit'), project())).toBe(false)
   })
 })
 

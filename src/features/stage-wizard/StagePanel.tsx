@@ -10,6 +10,12 @@ import {
 } from './stages'
 import { useAppStore } from '../../lib/store'
 import MentorCard from '../mentor/MentorCard'
+import {
+  StageFiveFields,
+  StageFourFields,
+  StageSixFields,
+  StageThreeFields,
+} from './StageFields'
 import { CheckIcon, CloseIcon, LockIcon } from '../../components/icons'
 
 const GENRES = [
@@ -200,7 +206,19 @@ export default function StagePanel() {
               ))}
             </ol>
 
-            {stage.id === 'dermaga-premis' ? <StageOneFields /> : <StageTwoFields />}
+            {stage.id === 'dermaga-premis' ? (
+              <StageOneFields />
+            ) : stage.id === 'gunung-dunia' ? (
+              <StageTwoFields />
+            ) : stage.id === 'kota-karakter' ? (
+              <StageThreeFields />
+            ) : stage.id === 'menara-plot' ? (
+              <StageFourFields />
+            ) : stage.id === 'hutan-scene' ? (
+              <StageFiveFields />
+            ) : (
+              <StageSixFields />
+            )}
 
             <details className="example-box">
               <summary>Lihat contoh isian</summary>

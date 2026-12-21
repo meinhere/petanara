@@ -5,6 +5,7 @@ import StagePanel from '../features/stage-wizard/StagePanel'
 import StageList2D from '../features/journey-map/StageList2D'
 import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import {
+  BookIcon,
   DownloadIcon,
   ListIcon,
   MapIcon,
@@ -17,6 +18,9 @@ import {
 
 // Chunk 3D dimuat terpisah agar kerangka aplikasi tampil lebih dulu.
 const JourneyMap = lazy(() => import('../features/journey-map/JourneyMap'))
+// Chunk editor (TipTap) terpisah: layar editor tidak memuat three.js,
+// dan layar peta tidak memuat TipTap.
+const ManuscriptEditor = lazy(() => import('../features/manuscript/ManuscriptEditor'))
 
 function MapLoading() {
   return (
@@ -36,6 +40,8 @@ export default function App() {
   const startJourney = useAppStore((state) => state.startJourney)
   const mode = useAppStore((state) => state.mode)
   const setMode = useAppStore((state) => state.setMode)
+  const editorOpen = useAppStore((state) => state.editorOpen)
+  const openEditor = useAppStore((state) => state.openEditor)
   const theme = useAppStore((state) => state.theme)
   const setTheme = useAppStore((state) => state.setTheme)
   const resetDemo = useAppStore((state) => state.resetDemo)
@@ -50,6 +56,21 @@ export default function App() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Hash #editor adalah rute editor: perubahan hash (tautan langsung,
+  // tombol kembali) menyinkronkan layar editor dengan alamat.
+  useEffect(() => {
+    const onHashChange = () => {
+      const state = useAppStore.getState()
+      if (window.location.hash === '#editor') {
+        if (!state.editorOpen) state.openEditor()
+      } else if (state.editorOpen) {
+        state.closeEditor()
+      }
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   useEffect(() => {
     // Isian terakhir tidak boleh hilang bila tab ditutup di tengah debounce autosave.
@@ -157,6 +178,16 @@ export default function App() {
           type="button"
           className={itemClass}
           onClick={() => {
+            openEditor()
+            if (inMenu) closeMenu()
+          }}
+        >
+          <BookIcon /> Editor naskah
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
             handleExport()
             if (inMenu) closeMenu()
           }}
@@ -205,6 +236,24 @@ export default function App() {
           <MotionControl />
         )}
       </>
+    )
+  }
+
+  // Layar editor menggantikan peta sepenuhnya: Canvas tidak dirender
+  // dan chunk three.js tidak diminta di rute ini.
+  if (editorOpen) {
+    return (
+      <div className="app-shell">
+        <Suspense
+          fallback={
+            <p className="editor-loading" role="status">
+              Memuat editor naskah…
+            </p>
+          }
+        >
+          <ManuscriptEditor />
+        </Suspense>
+      </div>
     )
   }
 

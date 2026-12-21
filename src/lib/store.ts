@@ -1,5 +1,18 @@
 import { create } from 'zustand'
-import { createEmptyState, type ProjectData, type ProjectState, type StageId } from './types'
+import {
+  createEmptyState,
+  EMPTY_CONTENT,
+  newId,
+  type Character,
+  type CharacterRole,
+  type ManuscriptContent,
+  type OutlineChapter,
+  type PlotBeatId,
+  type ProjectData,
+  type ProjectState,
+  type SceneCard,
+  type StageId,
+} from './types'
 import { useMediaQuery } from './useMediaQuery'
 import * as repository from './repository'
 import { canComplete, currentStageIndex, getStage, STAGES } from '../features/stage-wizard/stages'
@@ -23,6 +36,29 @@ export function resolveMotionEnabled(mode: MotionMode, prefersReduced: boolean):
   return !prefersReduced
 }
 
+/**
+ * Mode awal bila pengguna belum pernah memilih: desktop (lebar ≥900px
+ * atau pointer halus) mulai dari "Selalu hidup" agar latar animasi
+ * langsung bergerak; HP mulai dari "Otomatis". Preferensi tersimpan
+ * yang valid selalu menang atas default ini.
+ */
+export function resolveDefaultMotionMode(
+  stored: string | null,
+  desktopLike: boolean,
+): MotionMode {
+  if (stored === 'auto' || stored === 'on' || stored === 'off') return stored
+  return desktopLike ? 'on' : 'auto'
+}
+
+function detectDesktopLike(): boolean {
+  if (typeof window === 'undefined') return false
+  const wide = window.innerWidth >= 900
+  const finePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: fine)').matches
+  return wide || finePointer
+}
+
 interface FocusRequest {
   target: StageId | 'island'
   nonce: number
@@ -36,6 +72,8 @@ interface AppStore {
   savedAt: string | null
   selectedStageId: StageId
   panelOpen: boolean
+  editorOpen: boolean
+  editorEntryId: string | null
   started: boolean
   mode: ViewMode
   theme: Theme
@@ -46,6 +84,22 @@ interface AppStore {
 
   load: () => Promise<void>
   updateProject: (patch: Partial<ProjectData>) => void
+  addCharacter: (peran: CharacterRole) => void
+  updateCharacter: (id: string, patch: Partial<Character>) => void
+  removeCharacter: (id: string) => void
+  updatePlotBeat: (id: PlotBeatId, text: string) => void
+  addOutlineChapter: () => string
+  updateOutlineChapter: (id: string, patch: Partial<OutlineChapter>) => void
+  removeOutlineChapter: (id: string) => void
+  moveOutlineChapter: (id: string, direction: -1 | 1) => void
+  addScene: (babId: string) => string
+  updateScene: (id: string, patch: Partial<SceneCard>) => void
+  removeScene: (id: string) => void
+  moveScene: (id: string, direction: -1 | 1) => void
+  setChapterOneTarget: (target: number) => void
+  updateEntryContent: (entryId: string, content: ManuscriptContent) => void
+  openEditor: (entryId?: string) => void
+  closeEditor: () => void
   selectStage: (id: StageId, openPanel?: boolean) => void
   closePanel: () => void
   startJourney: () => void
@@ -91,6 +145,14 @@ function scheduleSave(get: () => AppStore, set: (partial: Partial<AppStore>) => 
   saveTimer = setTimeout(() => saveNow(get, set), 600)
 }
 
+function initialMode(): ViewMode {
+  try {
+    return localStorage.getItem('petanara-mode') === '2d' ? '2d' : '3d'
+  } catch {
+    return '3d'
+  }
+}
+
 function initialTheme(): Theme {
   try {
     return localStorage.getItem('petanara-theme') === 'night' ? 'night' : 'day'
@@ -110,10 +172,9 @@ function initialCompactLabels(): CompactLabelsMode {
 
 function initialMotionMode(): MotionMode {
   try {
-    const value = localStorage.getItem('petanara-motion')
-    return value === 'on' || value === 'off' ? value : 'auto'
+    return resolveDefaultMotionMode(localStorage.getItem('petanara-motion'), detectDesktopLike())
   } catch {
-    return 'auto'
+    return resolveDefaultMotionMode(null, detectDesktopLike())
   }
 }
 
@@ -125,8 +186,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   savedAt: null,
   selectedStageId: 'dermaga-premis',
   panelOpen: false,
+  // Hash #editor membuka layar editor langsung tanpa memuat peta 3D.
+  editorOpen:
+    typeof window !== 'undefined' && window.location.hash === '#editor',
+  editorEntryId: null,
   started: false,
-  mode: '3d',
+  mode: initialMode(),
   theme: initialTheme(),
   compactLabels: initialCompactLabels(),
   motionMode: initialMotionMode(),
@@ -160,15 +225,258 @@ export const useAppStore = create<AppStore>((set, get) => ({
     scheduleSave(get, set)
   },
 
-  selectStage: (id, openPanel = true) => {
-    set((state) => ({
-      selectedStageId: id,
-      panelOpen: openPanel,
-      focusRequest: { target: id, nonce: state.focusRequest.nonce + 1 },
-    }))
+  addCharacter: (peran) => {
+    const character: Character = {
+      id: newId(),
+      nama: '',
+      peran,
+      keinginan: '',
+      kebutuhan: '',
+      luka: '',
+      kebohongan: '',
+      relasi: '',
+      catatan: '',
+    }
+    get().updateProject({
+      characters: [...get().data.project.characters, character],
+    })
   },
 
-  closePanel: () => set({ panelOpen: false }),
+  updateCharacter: (id, patch) => {
+    get().updateProject({
+      characters: get().data.project.characters.map((character) =>
+        character.id === id ? { ...character, ...patch, id } : character,
+      ),
+    })
+  },
+
+  removeCharacter: (id) => {
+    const project = get().data.project
+    get().updateProject({
+      characters: project.characters.filter((character) => character.id !== id),
+      // POV scene yang menunjuk karakter terhapus dikosongkan, bukan dibiarkan menggantung.
+      scenes: project.scenes.map((scene) =>
+        scene.povCharacterId === id ? { ...scene, povCharacterId: undefined } : scene,
+      ),
+    })
+  },
+
+  updatePlotBeat: (id, text) => {
+    get().updateProject({
+      plotBeats: { ...get().data.project.plotBeats, [id]: text },
+    })
+  },
+
+  addOutlineChapter: () => {
+    const chapter: OutlineChapter = {
+      id: newId(),
+      judul: '',
+      isi: '',
+      content: { ...EMPTY_CONTENT },
+    }
+    get().updateProject({
+      outline: [...get().data.project.outline, chapter],
+    })
+    return chapter.id
+  },
+
+  updateOutlineChapter: (id, patch) => {
+    get().updateProject({
+      outline: get().data.project.outline.map((chapter) =>
+        chapter.id === id ? { ...chapter, ...patch, id } : chapter,
+      ),
+    })
+  },
+
+  removeOutlineChapter: (id) => {
+    const project = get().data.project
+    const index = project.outline.findIndex((chapter) => chapter.id === id)
+    if (index < 0) return
+    const removed = project.outline[index]!
+    const remaining = project.outline.filter((chapter) => chapter.id !== id)
+    // Scene bab yang dihapus pindah ke bab terdekat yang tersisa (sebelumnya
+    // bila ada, jika tidak bab berikutnya) agar tulisan tidak hilang.
+    const target = remaining[Math.max(0, index - 1)] ?? remaining[0]
+    let scenes = project.scenes
+    let outline = remaining
+    if (target) {
+      const lastUrutan = Math.max(
+        0,
+        ...scenes.filter((scene) => scene.babId === target.id).map((scene) => scene.urutan),
+      )
+      let next = lastUrutan
+      scenes = scenes.map((scene) =>
+        scene.babId === id ? { ...scene, babId: target.id, urutan: ++next } : scene,
+      )
+      if (removed.content.text.trim()) {
+        outline = remaining.map((chapter) =>
+          chapter.id === target.id
+            ? {
+                ...chapter,
+                content: {
+                  doc: null,
+                  text: [chapter.content.text.trim(), removed.content.text.trim()]
+                    .filter(Boolean)
+                    .join('\n\n'),
+                },
+              }
+            : chapter,
+        )
+      }
+    } else {
+      scenes = scenes.filter((scene) => scene.babId !== id)
+    }
+    get().updateProject({ outline, scenes })
+    if (get().editorEntryId === `chapter:${id}`) set({ editorEntryId: null })
+  },
+
+  moveOutlineChapter: (id, direction) => {
+    const outline = [...get().data.project.outline]
+    const index = outline.findIndex((chapter) => chapter.id === id)
+    const neighbor = outline[index + direction]
+    if (index < 0 || !neighbor) return
+    outline[index + direction] = outline[index]!
+    outline[index] = neighbor
+    get().updateProject({ outline })
+  },
+
+  addScene: (babId) => {
+    const project = get().data.project
+    const target = project.outline.some((chapter) => chapter.id === babId)
+      ? babId
+      : project.outline[0]?.id
+    if (!target) return ''
+    const count = project.scenes.filter((scene) => scene.babId === target).length
+    const scene: SceneCard = {
+      id: newId(),
+      babId: target,
+      urutan: count + 1,
+      judul: '',
+      lokasi: '',
+      tujuan: '',
+      halangan: '',
+      hasil: '',
+      content: { ...EMPTY_CONTENT },
+    }
+    get().updateProject({ scenes: [...project.scenes, scene] })
+    return scene.id
+  },
+
+  updateScene: (id, patch) => {
+    const project = get().data.project
+    const current = project.scenes.find((scene) => scene.id === id)
+    if (!current) return
+    let next: SceneCard = { ...current, ...patch, id }
+    if (patch.babId !== undefined && patch.babId !== current.babId) {
+      if (!project.outline.some((chapter) => chapter.id === patch.babId)) return
+      // Pindah bab: scene masuk di urutan terakhir bab tujuannya.
+      const last = Math.max(
+        0,
+        ...project.scenes
+          .filter((scene) => scene.babId === patch.babId && scene.id !== id)
+          .map((scene) => scene.urutan),
+      )
+      next = { ...next, urutan: last + 1 }
+    }
+    get().updateProject({
+      scenes: project.scenes.map((scene) => (scene.id === id ? next : scene)),
+    })
+  },
+
+  removeScene: (id) => {
+    get().updateProject({
+      scenes: get().data.project.scenes.filter((scene) => scene.id !== id),
+    })
+    if (get().editorEntryId === `scene:${id}`) set({ editorEntryId: null })
+  },
+
+  moveScene: (id, direction) => {
+    const project = get().data.project
+    const current = project.scenes.find((scene) => scene.id === id)
+    if (!current) return
+    const siblings = project.scenes
+      .filter((scene) => scene.babId === current.babId)
+      .sort((a, b) => a.urutan - b.urutan)
+    const index = siblings.findIndex((scene) => scene.id === id)
+    const neighbor = siblings[index + direction]
+    if (!neighbor) return
+    get().updateProject({
+      scenes: project.scenes.map((scene) => {
+        if (scene.id === current.id) return { ...scene, urutan: neighbor.urutan }
+        if (scene.id === neighbor.id) return { ...scene, urutan: current.urutan }
+        return scene
+      }),
+    })
+  },
+
+  setChapterOneTarget: (target) => {
+    const manuscript = get().data.project.manuscript
+    get().updateProject({
+      manuscript: {
+        ...manuscript,
+        targetBab1Kata: Number.isFinite(target) && target > 0 ? Math.floor(target) : 500,
+      },
+    })
+  },
+
+  updateEntryContent: (entryId, content) => {
+    if (entryId.startsWith('scene:')) {
+      get().updateScene(entryId.slice('scene:'.length), { content })
+    } else if (entryId.startsWith('chapter:')) {
+      get().updateOutlineChapter(entryId.slice('chapter:'.length), { content })
+    }
+  },
+
+  openEditor: (entryId) => {
+    set({
+      editorOpen: true,
+      editorEntryId: entryId ?? get().editorEntryId,
+      panelOpen: false,
+    })
+    try {
+      window.history.replaceState(null, '', '#editor')
+    } catch {
+      // Hash hanya penanda rute; editor tetap terbuka tanpanya.
+    }
+  },
+
+  closeEditor: () => {
+    get().flushSave()
+    set({ editorOpen: false })
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    } catch {
+      // Abaikan: kembali ke peta tidak bergantung pada hash.
+    }
+  },
+
+  selectStage: (id, openPanel = true) => {
+    const state = get()
+    // Klik tempat yang sama saat panelnya terbuka = zoom out: panel
+    // tertutup dan kamera pulang ke pandangan seluruh pulau.
+    if (openPanel && state.panelOpen && state.selectedStageId === id) {
+      set({
+        panelOpen: false,
+        focusRequest: { target: 'island', nonce: state.focusRequest.nonce + 1 },
+      })
+      return
+    }
+    set({
+      selectedStageId: id,
+      panelOpen: openPanel,
+      // Memilih tahap berarti perjalanan sudah dimulai: kartu pembuka pergi.
+      started: true,
+      focusRequest: { target: id, nonce: state.focusRequest.nonce + 1 },
+    })
+  },
+
+  closePanel: () => {
+    // Menutup panel (termasuk tombol tutup) selalu memulangkan kamera.
+    set((state) => ({
+      panelOpen: false,
+      focusRequest: { target: 'island', nonce: state.focusRequest.nonce + 1 },
+    }))
+  },
 
   startJourney: () => {
     const { data } = get()
@@ -199,7 +507,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
   },
 
-  setMode: (mode) => set({ mode }),
+  setMode: (mode) => {
+    set({ mode })
+    try {
+      localStorage.setItem('petanara-mode', mode)
+    } catch {
+      // Preferensi tampilan saja; mode tetap berlaku sesi ini.
+    }
+  },
 
   setTheme: (theme) => {
     try {
@@ -244,6 +559,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       data: fresh,
       selectedStageId: 'dermaga-premis',
       panelOpen: false,
+      editorOpen: false,
+      editorEntryId: null,
       started: false,
       justCompleted: null,
       saveStatus: 'saved',
@@ -259,6 +576,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       data: state,
       selectedStageId: stage?.id ?? 'dermaga-premis',
       panelOpen: false,
+      editorOpen: false,
+      editorEntryId: null,
       started: state.completed.length > 0,
       saveStatus: 'saved',
     })

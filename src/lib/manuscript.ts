@@ -1,0 +1,194 @@
+import type {
+  ManuscriptContent,
+  OutlineChapter,
+  ProjectData,
+  RichTextDocument,
+  SceneCard,
+} from './types'
+
+/** Hitung kata: token huruf/angka, kata berimbuhan tanda hubung dihitung satu. */
+export function countWords(text: string): number {
+  const matches = text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)
+  return matches ? matches.length : 0
+}
+
+/** Nomor bab (1-based) dari bab outline; 0 bila tidak ditemukan. */
+export function chapterNumber(project: ProjectData, babId: string): number {
+  return project.outline.findIndex((chapter) => chapter.id === babId) + 1
+}
+
+export function firstChapter(project: ProjectData): OutlineChapter | undefined {
+  return project.outline[0]
+}
+
+/** Scene satu bab outline, terurut. */
+export function scenesOfChapter(project: ProjectData, babId: string): SceneCard[] {
+  return project.scenes
+    .filter((scene) => scene.babId === babId)
+    .sort((a, b) => a.urutan - b.urutan)
+}
+
+/** Semua scene terurut per bab outline lalu urutan scene. */
+export function sortedScenes(project: ProjectData): SceneCard[] {
+  return project.outline.flatMap((chapter) => scenesOfChapter(project, chapter.id))
+}
+
+export function firstChapterScenes(project: ProjectData): SceneCard[] {
+  const chapter = firstChapter(project)
+  return chapter ? scenesOfChapter(project, chapter.id) : []
+}
+
+/** Kartu bab 1 yang memenuhi syarat wajib: tujuan + konflik terisi. */
+export function qualifyingFirstChapterScenes(project: ProjectData): SceneCard[] {
+  return firstChapterScenes(project).filter(
+    (scene) => scene.tujuan.trim().length > 0 && scene.halangan.trim().length > 0,
+  )
+}
+
+export interface ManuscriptEntry {
+  /** Id entri editor: `scene:<sceneId>` atau `chapter:<outlineId>`. */
+  entryId: string
+  kind: 'scene' | 'chapter'
+  babId: string
+  /** Nomor bab outline (1-based). */
+  bab: number
+  urutan: number
+  judul: string
+  content: ManuscriptContent
+  scene?: SceneCard
+  chapter?: OutlineChapter
+}
+
+/**
+ * Daftar entri naskah untuk editor & ekspor. Bab editor = bab outline.
+ * Tiap bab menyumbang entri bab (tulisan langsung di bab) bila bab belum
+ * punya scene atau isi babnya sudah ditulis, lalu entri scene-nya berurutan.
+ */
+export function manuscriptEntries(project: ProjectData): ManuscriptEntry[] {
+  const entries: ManuscriptEntry[] = []
+  project.outline.forEach((chapter, index) => {
+    const bab = index + 1
+    const scenes = scenesOfChapter(project, chapter.id)
+    if (scenes.length === 0 || chapter.content.text.trim().length > 0) {
+      entries.push({
+        entryId: `chapter:${chapter.id}`,
+        kind: 'chapter',
+        babId: chapter.id,
+        bab,
+        urutan: 0,
+        judul: chapter.judul,
+        content: chapter.content,
+        chapter,
+      })
+    }
+    for (const scene of scenes) {
+      entries.push({
+        entryId: `scene:${scene.id}`,
+        kind: 'scene',
+        babId: chapter.id,
+        bab,
+        urutan: scene.urutan,
+        judul: scene.judul,
+        content: scene.content,
+        scene,
+        chapter,
+      })
+    }
+  })
+  return entries
+}
+
+export function entryWordCount(entry: ManuscriptEntry): number {
+  return countWords(entry.content.text)
+}
+
+/** Kata satu bab outline: isi bab langsung + semua scene-nya. */
+export function chapterWordCount(project: ProjectData, babId: string): number {
+  const chapter = project.outline.find((item) => item.id === babId)
+  if (!chapter) return 0
+  const scenesWords = scenesOfChapter(project, babId).reduce(
+    (total, scene) => total + countWords(scene.content.text),
+    0,
+  )
+  return countWords(chapter.content.text) + scenesWords
+}
+
+export function chapterOneWordCount(project: ProjectData): number {
+  const chapter = firstChapter(project)
+  return chapter ? chapterWordCount(project, chapter.id) : 0
+}
+
+export function totalWordCount(project: ProjectData): number {
+  return manuscriptEntries(project).reduce(
+    (total, entry) => total + entryWordCount(entry),
+    0,
+  )
+}
+
+/** Ubah teks polos menjadi dokumen TipTap sederhana (satu paragraf per baris kosong). */
+export function textToDoc(text: string): RichTextDocument {
+  const paragraphs = text
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (paragraphs.length === 0) return { type: 'doc', content: [{ type: 'paragraph' }] }
+  return {
+    type: 'doc',
+    content: paragraphs.map((paragraph) => ({
+      type: 'paragraph',
+      content: [{ type: 'text', text: paragraph }],
+    })),
+  }
+}
+
+export type ManuscriptExportFormat = 'md' | 'txt'
+
+/**
+ * Susun naskah utuh untuk ekspor: judul bab outline lalu isi bab dan
+ * scene-nya berurutan. Teks polos dari editor dipakai apa adanya.
+ */
+export function buildManuscriptExport(
+  project: ProjectData,
+  format: ManuscriptExportFormat,
+): string {
+  const title = project.judul.trim() || 'Naskah PetaNara'
+  const lines: string[] = [format === 'md' ? `# ${title}` : title.toUpperCase(), '']
+  if (project.outline.length === 0) {
+    lines.push('(Naskah masih kosong.)')
+    return lines.join('\n')
+  }
+  project.outline.forEach((chapter, index) => {
+    const bab = index + 1
+    const chapterTitle = chapter.judul.trim()
+    const heading = chapterTitle ? `Bab ${bab} — ${chapterTitle}` : `Bab ${bab}`
+    lines.push(format === 'md' ? `## ${heading}` : heading.toUpperCase(), '')
+    if (chapter.content.text.trim()) {
+      lines.push(chapter.content.text.trim(), '')
+    }
+    for (const scene of scenesOfChapter(project, chapter.id)) {
+      const sceneHeading = scene.judul.trim() || 'Scene tanpa judul'
+      lines.push(format === 'md' ? `### ${sceneHeading}` : sceneHeading, '')
+      lines.push(scene.content.text.trim() || '(Belum ditulis.)', '')
+    }
+    if (!chapter.content.text.trim() && scenesOfChapter(project, chapter.id).length === 0) {
+      lines.push('(Belum ditulis.)', '')
+    }
+  })
+  return lines.join('\n').trimEnd() + '\n'
+}
+
+/** Nama berkas ekspor dari judul proyek atau ringkasan logline. */
+export function manuscriptFilename(project: ProjectData, format: ManuscriptExportFormat): string {
+  const source =
+    project.judul.trim() ||
+    project.logline.trim().split(/\s+/).slice(0, 6).join(' ') ||
+    'naskah-petanara'
+  const slug = source
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+  return `${slug || 'naskah-petanara'}.${format}`
+}

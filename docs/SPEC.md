@@ -1,8 +1,8 @@
 # Spec: PetaNara — Website 3D Proses Pembuatan Novel Fiksi — V1
 
-Status: **disetujui Sabil pada 21 Desember 2026** ("Setujui spec, lanjut prototipe peta 3D") — implementasi prototipe dimulai. Open Questions §akhir memakai default kerja sampai Sabil memutuskan lain: nama PetaNara, mentor berlabel "Mentor PetaNara", aset 3D prosedural.
+Status: **disetujui Sabil pada 21 Desember 2026** ("Setujui spec, lanjut prototipe peta 3D") — implementasi berjalan di repo produksi. Nama produk **PetaNara** dan persona mentor **Nara** dikunci final oleh Sabil pada 21 Desember 2026 (Open Questions 1–2 terjawab); aset 3D prosedural.
 Tanggal: 21 Desember 2026
-Nama kerja: **PetaNara** (peta + nara; alternatif: NaraQuest, FiksiAtlas — lihat Open Questions)
+Nama: **PetaNara** (peta + nara) — final. Mentor di dalam produk: **Nara** — final.
 Blueprint asal: `blueprint-website-novel-3d.md`
 Design system pendamping: `DESIGN.md` + `design-tokens.css`
 
@@ -205,8 +205,8 @@ Setiap tahap: tujuan satu kalimat, 3–7 pertanyaan terpandu, satu contoh isian 
 
 ## Open Questions
 
-1. Nama produk final: PetaNara (rekomendasi), NaraQuest, FiksiAtlas, atau nama lain dari Sabil?
-2. Persona mentor di aplikasi: memakai nama "Sora" sebagai karakter mentor, atau nama baru khusus produk (mis. "Nara") agar produk berdiri sendiri?
+1. ~~Nama produk final~~ — **terjawab 21 Desember 2026: PetaNara.**
+2. ~~Persona mentor di aplikasi~~ — **terjawab 21 Desember 2026: Nara, nama khusus produk agar PetaNara berdiri sendiri.**
 3. Target pembaca pertama untuk uji: komunitas penulis kampus, penulis Wattpad/Fizzo, atau lingkaran Sabil dulu?
 4. Apakah V1 perlu halaman landing publik untuk portofolio sejak awal, atau langsung aplikasi (landing menyusul setelah uji pengguna)?
 5. Aset 3D: prosedural penuh (terrain + instancing, tanpa modeling eksternal) sebagai dasar — setuju, atau Sabil ingin mencoba aset GLB CC0 untuk kota/pohon?
