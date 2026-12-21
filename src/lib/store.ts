@@ -17,6 +17,19 @@ import {
 } from './types'
 import { useMediaQuery } from './useMediaQuery'
 import * as repository from './repository'
+import { totalWordCount } from './manuscript'
+import {
+  jakartaDateKey,
+  loadRhythm,
+  recordSnapshot,
+  saveRhythm,
+  type DailySnapshots,
+} from './rhythm'
+import {
+  BACKUP_SNOOZE_MS,
+  loadBackupState,
+  saveBackupState,
+} from './backupReminder'
 import { canComplete, currentStageIndex, getStage, STAGES } from '../features/stage-wizard/stages'
 
 export type ViewMode = '3d' | '2d'
@@ -85,6 +98,14 @@ interface AppStore {
   motionMode: MotionMode
   focusRequest: FocusRequest
   justCompleted: StageId | null
+  /** Target kata harian ritme menulis (tersimpan di localStorage, di luar skema proyek). */
+  dailyTarget: number
+  /** Snapshot total kata per tanggal Asia/Jakarta untuk delta & streak. */
+  snapshots: DailySnapshots
+  /** Waktu ekspor JSON proyek terakhir (ISO 8601); null bila belum pernah. */
+  lastJsonExportAt: string | null
+  /** Pengingat ekspor JSON ditunda sampai waktu ini; null bila tidak ditunda. */
+  exportSnoozeUntil: string | null
 
   load: () => Promise<void>
   updateProject: (patch: Partial<ProjectData>) => void
@@ -101,6 +122,9 @@ interface AppStore {
   removeScene: (id: string) => void
   moveScene: (id: string, direction: -1 | 1) => void
   setChapterOneTarget: (target: number) => void
+  setDailyTarget: (target: number) => void
+  recordJsonExport: () => void
+  snoozeExportReminder: () => void
   setProjectTitle: (title: string) => void
   setRevisionCheck: (id: RevisionItemId, checked: boolean) => void
   setRevisionNote: (id: RevisionItemId, note: string) => void
@@ -159,6 +183,39 @@ function scheduleSave(get: () => AppStore, set: (partial: Partial<AppStore>) => 
   saveTimer = setTimeout(() => saveNow(get, set), 600)
 }
 
+// Total kata dihitung ulang hanya bila outline/scene benar-benar berganti
+// referensi (pembaruan imutabel selalu mengganti array), agar mengetik di
+// formulir tahap tidak ikut menghitung ulang seluruh naskah.
+let cachedOutline: ProjectData['outline'] | null = null
+let cachedScenes: ProjectData['scenes'] | null = null
+let cachedTotalWords = 0
+
+function manuscriptTotalWords(project: ProjectData): number {
+  if (project.outline === cachedOutline && project.scenes === cachedScenes) {
+    return cachedTotalWords
+  }
+  cachedOutline = project.outline
+  cachedScenes = project.scenes
+  cachedTotalWords = totalWordCount(project)
+  return cachedTotalWords
+}
+
+/** Catat snapshot ritme hari ini (Asia/Jakarta) dari total kata naskah saat ini. */
+function recordRhythmSnapshot(
+  get: () => AppStore,
+  set: (partial: Partial<AppStore>) => void,
+) {
+  const state = get()
+  const next = recordSnapshot(
+    state.snapshots,
+    jakartaDateKey(new Date()),
+    manuscriptTotalWords(state.data.project),
+  )
+  if (next === state.snapshots) return
+  set({ snapshots: next })
+  saveRhythm({ targetHarian: state.dailyTarget, snapshots: next })
+}
+
 function initialMode(): ViewMode {
   try {
     return localStorage.getItem('petanara-mode') === '2d' ? '2d' : '3d'
@@ -204,6 +261,9 @@ function replaceHash(hash: string) {
   }
 }
 
+const initialRhythm = loadRhythm()
+const initialBackup = loadBackupState()
+
 export const useAppStore = create<AppStore>((set, get) => ({
   data: createEmptyState(),
   loaded: false,
@@ -227,6 +287,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
   motionMode: initialMotionMode(),
   focusRequest: { target: 'island', nonce: 0 },
   justCompleted: null,
+  dailyTarget: initialRhythm.targetHarian,
+  snapshots: initialRhythm.snapshots,
+  lastJsonExportAt: initialBackup.lastExportAt,
+  exportSnoozeUntil: initialBackup.snoozeUntil,
 
   load: async () => {
     try {
@@ -239,6 +303,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
         selectedStageId: currentStage?.id ?? 'dermaga-premis',
         started: data.completed.length > 0,
       })
+      // Snapshot hari ini dicatat saat muat agar baseline pengguna lama
+      // tertanam dan delta hari ini mulai terhitung dari tulisan barunya.
+      recordRhythmSnapshot(get, set)
     } catch {
       set({
         loaded: true,
@@ -253,6 +320,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       data: { ...state.data, project: { ...state.data.project, ...patch } },
     }))
     scheduleSave(get, set)
+    recordRhythmSnapshot(get, set)
   },
 
   addCharacter: (peran) => {
@@ -447,6 +515,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
         targetBab1Kata: Number.isFinite(target) && target > 0 ? Math.floor(target) : 500,
       },
     })
+  },
+
+  setDailyTarget: (target) => {
+    if (!Number.isFinite(target) || target < 1) return
+    const dailyTarget = Math.floor(target)
+    set({ dailyTarget })
+    saveRhythm({ targetHarian: dailyTarget, snapshots: get().snapshots })
+  },
+
+  recordJsonExport: () => {
+    const lastJsonExportAt = new Date().toISOString()
+    set({ lastJsonExportAt, exportSnoozeUntil: null })
+    saveBackupState({ lastExportAt: lastJsonExportAt, snoozeUntil: null })
+  },
+
+  snoozeExportReminder: () => {
+    const exportSnoozeUntil = new Date(Date.now() + BACKUP_SNOOZE_MS).toISOString()
+    set({ exportSnoozeUntil })
+    saveBackupState({ lastExportAt: get().lastJsonExportAt, snoozeUntil: exportSnoozeUntil })
   },
 
   setProjectTitle: (title) => {
@@ -666,6 +753,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   resetDemo: async () => {
     const fresh = await repository.resetState()
+    // Demo baru mulai dari ritme kosong; target harian pilihan pengguna tetap.
+    set({ snapshots: {} })
+    saveRhythm({ targetHarian: get().dailyTarget, snapshots: {} })
+    set({ lastJsonExportAt: null, exportSnoozeUntil: null })
+    saveBackupState({ lastExportAt: null, snoozeUntil: null })
     set({
       data: fresh,
       selectedStageId: 'dermaga-premis',
@@ -696,6 +788,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
       started: state.completed.length > 0,
       saveStatus: 'saved',
     })
+    recordRhythmSnapshot(get, set)
+    // Data yang baru diimpor persis sama dengan berkas sumbernya, jadi
+    // berkas itu adalah cadangan yang berlaku saat ini.
+    get().recordJsonExport()
   },
 
   clearJustCompleted: () => set({ justCompleted: null }),

@@ -207,6 +207,23 @@ export function EyeIcon(props: IconProps) {
   )
 }
 
+export function FlameIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3c1 3-1.5 4.5-2.8 6C8 10.6 7 12.2 7 14a5 5 0 0 0 10 0c0-1.6-.7-3-1.6-4.2-.5 1-1.2 1.7-2.2 2.2C13.6 9.4 13 6 12 3Z" />
+    </svg>
+  )
+}
+
+export function ShieldIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3 5 5.8v5.4c0 4.4 3 7.6 7 9.3 4-1.7 7-4.9 7-9.3V5.8L12 3Z" />
+      <path d="m9.2 11.8 2 2 3.6-4" />
+    </svg>
+  )
+}
+
 export function BackIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

@@ -6,6 +6,7 @@ import StageList2D from '../features/journey-map/StageList2D'
 import ReadingPage from '../features/publish/ReadingPage'
 import PrintView from '../features/publish/PrintView'
 import CelebrationCard from '../components/CelebrationCard'
+import BackupBanner from '../components/BackupBanner'
 import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import {
   BookIcon,
@@ -53,6 +54,7 @@ export default function App() {
   const setTheme = useAppStore((state) => state.setTheme)
   const resetDemo = useAppStore((state) => state.resetDemo)
   const importData = useAppStore((state) => state.importData)
+  const recordJsonExport = useAppStore((state) => state.recordJsonExport)
   const fileInput = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
@@ -146,6 +148,7 @@ export default function App() {
     anchor.download = 'petanara-proyek.json'
     anchor.click()
     URL.revokeObjectURL(url)
+    recordJsonExport()
   }
 
   const handleImportFile = async (file: File) => {
@@ -286,6 +289,7 @@ export default function App() {
   if (editorOpen) {
     return (
       <div className="app-shell">
+        <BackupBanner onExport={handleExport} />
         <Suspense
           fallback={
             <p className="editor-loading" role="status">
@@ -345,6 +349,8 @@ export default function App() {
           }}
         />
       </header>
+
+      <BackupBanner onExport={handleExport} />
 
       {(loadError || importError) && (
         <p className="app-alert" role="alert">

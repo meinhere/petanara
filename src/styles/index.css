@@ -195,6 +195,59 @@ body {
   font-weight: 600;
 }
 
+.backup-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--gold);
+  animation: backup-banner-in var(--motion-panel);
+}
+
+@keyframes backup-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.backup-banner > .icon {
+  color: var(--gold-text);
+  width: 22px;
+  height: 22px;
+}
+
+.backup-banner-text {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.backup-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: nowrap;
+}
+
+.backup-banner-actions .btn {
+  white-space: nowrap;
+  flex: none;
+}
+
+.backup-banner-close {
+  width: 40px;
+  height: 40px;
+}
+
 .app-main {
   position: relative;
   flex: 1;
@@ -1146,6 +1199,136 @@ textarea.input {
   transition: width 240ms ease-out;
 }
 
+/* ---------- Ritme menulis harian ---------- */
+
+.rhythm-panel {
+  display: grid;
+  gap: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-soft);
+  padding: var(--space-4);
+}
+
+.rhythm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.rhythm-head .scene-chapter-title {
+  margin: 0;
+}
+
+.rhythm-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-small);
+  font-weight: 700;
+  color: var(--gold-text);
+  background: var(--surface);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-chip);
+  padding: 4px 12px;
+  white-space: nowrap;
+}
+
+.rhythm-streak .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.rhythm-calendar {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+}
+
+.rhythm-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.rhythm-day-partial {
+  background: color-mix(in srgb, var(--gold) 22%, var(--surface));
+  color: var(--ink);
+}
+
+.rhythm-day-met {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #ffffff;
+}
+
+.rhythm-day-today {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.rhythm-day-met.rhythm-day-today {
+  color: #ffffff;
+}
+
+.rhythm-legend {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.rhythm-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+  font-size: var(--text-small);
+}
+
+.rhythm-strip-bar {
+  flex: 1;
+  min-width: 110px;
+  max-width: 260px;
+}
+
+.rhythm-strip-month {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rhythm-strip-details {
+  flex-basis: 100%;
+}
+
+.rhythm-strip-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.rhythm-strip-details .rhythm-calendar {
+  max-width: 560px;
+  margin-top: var(--space-2);
+}
+
 /* Checklist revisi tahap 7: target sentuh besar, catatan di bawah butirnya. */
 .revision-group {
   display: grid;
@@ -1566,6 +1749,10 @@ textarea.input {
   display: none;
 }
 
+.editor-focus .rhythm-strip {
+  display: none;
+}
+
 .editor-list {
   overflow-y: auto;
   border-right: 1px solid var(--line);
@@ -1973,7 +2160,8 @@ textarea.input {
 @media (prefers-reduced-motion: reduce) {
   .stage-panel,
   .stamp,
-  .celebration-particles span {
+  .celebration-particles span,
+  .backup-banner {
     animation: none;
   }
 

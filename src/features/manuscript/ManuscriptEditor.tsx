@@ -14,6 +14,7 @@ import {
 } from '../../lib/manuscript'
 import type { RichTextDocument } from '../../lib/types'
 import { downloadText } from '../publish/download'
+import { RhythmStrip } from '../rhythm/RhythmPanel'
 import {
   BackIcon,
   BookIcon,
@@ -263,6 +264,8 @@ export default function ManuscriptEditor() {
           </button>
         </div>
       </header>
+
+      <RhythmStrip />
 
       {entries.length > 0 && (
         <div className="field editor-mobile-picker">

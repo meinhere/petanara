@@ -19,6 +19,7 @@ import { downloadBytes, downloadText } from '../publish/download'
 import type { ExportFormat } from '../../lib/types'
 import type { Character, CharacterRole, OutlineChapter, SceneCard } from '../../lib/types'
 import { PLOT_BEATS } from './stages'
+import { RhythmPanel } from '../rhythm/RhythmPanel'
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -523,6 +524,7 @@ export function StageSixFields() {
             : `Kurang ${target - words} kata lagi. Tulis di editor; kemajuan terhitung otomatis.`}
         </p>
       </div>
+      <RhythmPanel />
       <button type="button" className="btn btn-primary" onClick={() => openEditor()}>
         <BookIcon /> Buka editor naskah
       </button>
