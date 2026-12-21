@@ -63,10 +63,56 @@ body {
   z-index: 30;
 }
 
-/* Panel menu HP dirender hanya saat terbuka; gaya tampilnya ada di blok
-   media <900px di akhir file agar menang urutan dari aturan dasar. */
-.mobile-menu {
+/* Dropdown topbar: desktop popover rata kanan, HP panel selebar header.
+   Panel dirender hanya saat terbuka. */
+.topbar-menu-desktop {
+  position: relative;
+}
+
+.topbar-menu-mobile {
   display: none;
+}
+
+.topbar-menu-panel {
+  display: grid;
+  gap: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
+  padding: var(--space-3);
+}
+
+.topbar-menu-desktop .topbar-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+}
+
+.topbar-menu-btn {
+  min-height: 44px;
+}
+
+.topbar-menu-panel .menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.topbar-menu-panel .settings-group {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.topbar-menu-panel .reset-confirm {
+  flex-wrap: wrap;
+  padding: 6px 4px;
 }
 
 .brand {
@@ -78,7 +124,7 @@ body {
 .brand-name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.3rem;
+  font-size: calc(1.3rem * var(--font-scale));
   letter-spacing: 0.04em;
   color: var(--sea-deep);
 }
@@ -112,25 +158,7 @@ body {
   font-weight: 600;
 }
 
-/* Pengaturan gerakan & label (dropdown desktop, kelompok di menu HP). */
-.motion-control {
-  position: relative;
-}
-
-.motion-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  z-index: 40;
-  width: 280px;
-  display: grid;
-  gap: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-lift);
-  padding: var(--space-4);
-}
+/* Pengaturan gerakan & label (kelompok di dropdown Menu dan menu HP). */
 
 .settings-group {
   display: grid;
@@ -267,7 +295,7 @@ body {
   border-radius: var(--radius-button);
   border: 1px solid transparent;
   font-family: var(--font-ui);
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--font-scale));
   font-weight: 600;
   cursor: pointer;
   transition: background var(--motion-hover), transform var(--motion-hover);
@@ -361,7 +389,7 @@ body {
 .field label {
   display: block;
   font-weight: 600;
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--font-scale));
   margin-bottom: 6px;
 }
 
@@ -382,7 +410,7 @@ body {
   background: var(--surface);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 1rem;
+  font-size: calc(1rem * var(--font-scale));
 }
 
 textarea.input {
@@ -450,7 +478,7 @@ textarea.input {
 
 .map-label-name {
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   font-weight: 700;
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -460,7 +488,7 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -524,7 +552,7 @@ textarea.input {
 
 .map-pin-number {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 700;
   line-height: 1;
 }
@@ -573,7 +601,7 @@ textarea.input {
   background: var(--surface-soft);
   border: 1px solid var(--line);
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
   font-weight: 700;
 }
 
@@ -653,7 +681,7 @@ textarea.input {
 
 .opening-title {
   font-family: var(--font-editorial);
-  font-size: 1.65rem;
+  font-size: calc(1.65rem * var(--font-scale));
   line-height: 1.25;
   font-weight: 600;
   margin: 0 0 var(--space-3);
@@ -717,7 +745,7 @@ textarea.input {
 
 .stage-title {
   font-family: var(--font-display);
-  font-size: 1.45rem;
+  font-size: calc(1.45rem * var(--font-scale));
   font-weight: 700;
   letter-spacing: 0.02em;
   margin: 0;
@@ -735,7 +763,7 @@ textarea.input {
 
 .stage-goal {
   font-family: var(--font-editorial);
-  font-size: 1.2rem;
+  font-size: calc(1.2rem * var(--font-scale));
   line-height: 1.45;
   margin: 0;
 }
@@ -784,7 +812,7 @@ textarea.input {
 }
 
 .section-title {
-  font-size: 1rem;
+  font-size: calc(1rem * var(--font-scale));
   margin: 0 0 var(--space-2);
 }
 
@@ -931,7 +959,7 @@ textarea.input {
 .mentor-quote {
   font-family: var(--font-editorial);
   font-style: italic;
-  font-size: 1.15rem;
+  font-size: calc(1.15rem * var(--font-scale));
   line-height: 1.5;
   margin: 0;
 }
@@ -1069,7 +1097,7 @@ textarea.input {
 .entity-card-title {
   margin: 0;
   font-family: var(--font-editorial);
-  font-size: 1.15rem;
+  font-size: calc(1.15rem * var(--font-scale));
 }
 
 .entity-role {
@@ -1120,7 +1148,7 @@ textarea.input {
 .scene-chapter-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1rem;
+  font-size: calc(1rem * var(--font-scale));
   letter-spacing: 0.03em;
   color: var(--sea-deep);
 }
@@ -1500,14 +1528,14 @@ textarea.input {
 .reading-title-page h2,
 .print-title-page h1 {
   font-family: var(--font-editorial);
-  font-size: clamp(2.2rem, 7vw, 3.8rem);
+  font-size: clamp(calc(2.2rem * var(--font-scale)), 7vw, calc(3.8rem * var(--font-scale)));
   line-height: 1.08;
   margin: var(--space-3) 0;
 }
 
 .reading-logline {
   font-family: var(--font-manuscript);
-  font-size: 1.25rem;
+  font-size: calc(1.25rem * var(--font-scale));
   line-height: 1.6;
   color: var(--muted);
   margin: 0;
@@ -1526,7 +1554,7 @@ textarea.input {
 .reading-chapter h2,
 .print-chapter h2 {
   font-family: var(--font-editorial);
-  font-size: 1.75rem;
+  font-size: calc(1.75rem * var(--font-scale));
   line-height: 1.25;
   margin: 0 0 var(--space-3);
 }
@@ -1535,7 +1563,7 @@ textarea.input {
 .reading-chapter h3,
 .print-chapter h3 {
   font-family: var(--font-editorial);
-  font-size: 1.25rem;
+  font-size: calc(1.25rem * var(--font-scale));
   margin: var(--space-4) 0 var(--space-2);
 }
 
@@ -1544,7 +1572,7 @@ textarea.input {
 .print-document p,
 .print-document li {
   font-family: var(--font-manuscript);
-  font-size: 1.125rem;
+  font-size: calc(1.125rem * var(--font-scale));
   line-height: 1.75;
 }
 
@@ -1645,7 +1673,7 @@ textarea.input {
 
 .celebration-card h2 {
   font-family: var(--font-editorial);
-  font-size: 1.9rem;
+  font-size: calc(1.9rem * var(--font-scale));
   line-height: 1.25;
   margin: var(--space-2) 0 var(--space-3);
   outline: none;
@@ -1698,13 +1726,31 @@ textarea.input {
 }
 
 .editor-header {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* Header editor menempel di atas area gulir naskah: judul aktif, kata,
+   status simpan, dan toolbar selalu terlihat saat menulis panjang. */
+.editor-header-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  box-shadow: var(--shadow-soft);
+}
+
+.editor-header-row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+}
+
+.editor-header-meta {
+  gap: var(--space-2) var(--space-4);
 }
 
 .editor-heading {
@@ -1715,7 +1761,8 @@ textarea.input {
 .editor-title {
   margin: 0;
   font-family: var(--font-editorial);
-  font-size: 1.5rem;
+  font-size: calc(1.5rem * var(--font-scale));
+  line-height: 1.2;
 }
 
 .editor-total {
@@ -1730,7 +1777,21 @@ textarea.input {
   flex-wrap: wrap;
 }
 
-.editor-mobile-picker {
+.editor-size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.editor-size-label {
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.editor-mobile-area {
   display: none;
 }
 
@@ -1756,15 +1817,173 @@ textarea.input {
 .editor-list {
   overflow-y: auto;
   border-right: 1px solid var(--line);
-  background: var(--surface);
-  padding: var(--space-4);
+  background: var(--bg);
+  padding: var(--space-3);
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   align-content: start;
 }
 
-.editor-chapter ul,
-.editor-reference ul {
+/* Dua kartu sidebar yang sengaja berbeda: Bab (navigasi naskah) dan
+   Referensi (story bible) tidak lagi menyatu dalam satu daftar flat. */
+.sidebar-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  box-shadow: var(--shadow-soft);
+}
+
+.sidebar-card-ref {
+  background: var(--surface-soft);
+  border-style: dashed;
+}
+
+.sidebar-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.sidebar-card-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(1rem * var(--font-scale));
+  letter-spacing: 0.04em;
+  color: var(--sea-deep);
+}
+
+[data-theme="night"] .sidebar-card-head h2 {
+  color: var(--ink);
+}
+
+.sidebar-card-count {
+  margin-left: auto;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--gold-text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.sidebar-card-foot {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.editor-chapter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.editor-chapter-words {
+  font-size: var(--text-small);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chapter-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-bottom: var(--space-2);
+}
+
+.chapter-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--sea);
+  border-radius: 999px;
+}
+
+/* Sub-bagian referensi yang bisa dilipat. */
+.ref-section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.ref-section-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ref-chevron {
+  transition: transform var(--motion-hover);
+}
+
+.ref-chevron-open {
+  transform: rotate(180deg);
+}
+
+.ref-section-body {
+  padding: 0 10px 10px;
+  font-size: var(--text-small);
+  line-height: 1.55;
+  display: grid;
+  gap: 6px;
+}
+
+.ref-section-body p {
+  margin: 0;
+}
+
+.ref-section-body ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ref-logline {
+  font-family: var(--font-editorial);
+  font-style: italic;
+  font-size: calc(1rem * var(--font-scale));
+}
+
+.ref-rules {
+  white-space: pre-wrap;
+}
+
+.ref-empty {
+  color: var(--muted);
+}
+
+.ref-character-want {
+  display: block;
+  color: var(--muted);
+}
+
+.editor-chapter ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1773,9 +1992,9 @@ textarea.input {
 }
 
 .editor-chapter-title {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-family: var(--font-display);
-  font-size: 0.95rem;
+  font-size: calc(0.95rem * var(--font-scale));
   letter-spacing: 0.04em;
   color: var(--gold-text);
 }
@@ -1803,7 +2022,16 @@ textarea.input {
 
 .editor-entry-selected {
   border-color: var(--sea);
-  box-shadow: 0 0 0 1px var(--sea);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--sea);
+}
+
+.editor-entry-selected .editor-entry-title {
+  color: var(--sea-deep);
+}
+
+[data-theme="night"] .editor-entry-selected .editor-entry-title {
+  color: var(--ink);
 }
 
 .editor-entry-title {
@@ -1820,46 +2048,68 @@ textarea.input {
   white-space: nowrap;
 }
 
-.editor-reference {
-  border-top: 1px solid var(--line);
-  padding-top: var(--space-3);
-  font-size: var(--text-small);
-  line-height: 1.55;
-}
-
-.editor-reference h3 {
-  margin: var(--space-3) 0 4px;
-  font-size: var(--text-small);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
-.editor-reference p {
-  margin: 0;
-}
-
 .editor-pane {
+  position: relative;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-5) calc(var(--space-5) + 72px);
   display: grid;
   gap: var(--space-3);
   align-content: start;
   justify-items: center;
 }
 
+/* Indikator kata melayang: selalu terlihat tanpa menutupi kertas;
+   kertas diberi ruang bawah ekstra agar baris terakhir tetap terbaca. */
+.word-indicator {
+  position: absolute;
+  right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  box-shadow: var(--shadow-lift);
+  font-size: var(--text-small);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.word-indicator strong {
+  color: var(--ink);
+}
+
+.word-indicator-status {
+  font-weight: 600;
+  color: var(--forest);
+}
+
 .editor-meta {
   width: min(760px, 100%);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px;
+  grid-template-columns: minmax(0, 1fr) 180px;
   gap: var(--space-3);
   align-items: end;
 }
 
 .editor-title-input {
   font-family: var(--font-editorial);
-  font-size: 1.3rem;
+  font-size: calc(1.3rem * var(--font-scale));
   font-weight: 600;
 }
 
@@ -1874,14 +2124,26 @@ textarea.input {
 }
 
 .editor-toolbar {
-  width: min(760px, 100%);
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+  align-items: center;
   border: 1px solid var(--line);
   border-radius: var(--radius-button);
-  background: var(--surface);
+  background: var(--surface-soft);
   padding: 4px;
+}
+
+.toolbar-separator {
+  width: 1px;
+  align-self: stretch;
+  margin: 4px 2px;
+  background: var(--line);
+}
+
+.editor-toolbar .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .toolbar-active {
@@ -1900,12 +2162,34 @@ textarea.input {
 
 .manuscript-prose {
   font-family: var(--font-manuscript);
-  font-size: var(--text-manuscript);
+  /* Skala global 0,75 dari token, dikalikan pilihan ukuran teks
+     pengguna di header editor (--manuscript-scale). */
+  font-size: calc(var(--text-manuscript) * var(--manuscript-scale, 1.2));
   line-height: 1.75;
   max-width: 68ch;
   min-height: 46dvh;
   outline: none;
   color: var(--ink);
+  caret-color: var(--sea);
+}
+
+.manuscript-prose u {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Pemisah scene: tampil sebagai *** di tengah, sama seperti ekspornya. */
+.manuscript-prose hr {
+  border: none;
+  margin: 1.6em 0;
+  text-align: center;
+}
+
+.manuscript-prose hr::after {
+  content: "***";
+  font-family: var(--font-manuscript);
+  letter-spacing: 0.6em;
+  color: var(--gold-text);
 }
 
 .manuscript-prose p {
@@ -1914,7 +2198,7 @@ textarea.input {
 
 .manuscript-prose h2 {
   font-family: var(--font-editorial);
-  font-size: 1.5rem;
+  font-size: calc(1.5rem * var(--font-scale));
   margin: 1.2em 0 0.5em;
 }
 
@@ -1945,7 +2229,7 @@ textarea.input {
 .editor-empty h2 {
   margin: 0;
   font-family: var(--font-editorial);
-  font-size: 1.6rem;
+  font-size: calc(1.6rem * var(--font-scale));
 }
 
 .editor-empty p {
@@ -2003,7 +2287,7 @@ textarea.input {
   }
 
   .opening-title {
-    font-size: 1.15rem;
+    font-size: calc(1.15rem * var(--font-scale));
     margin-bottom: var(--space-2);
   }
 
@@ -2020,7 +2304,7 @@ textarea.input {
   }
 
   .map-label-name {
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--font-scale));
   }
 
   .map-label-locked .map-label-state {
@@ -2052,39 +2336,28 @@ textarea.input {
     display: inline-flex;
   }
 
-  .mobile-menu {
+  .topbar-menu-mobile {
+    display: block;
+  }
+
+  .topbar-menu-mobile .topbar-menu-panel {
     position: absolute;
     top: 100%;
     left: 0;
     right: 0;
     z-index: 40;
-    display: grid;
-    gap: var(--space-2);
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
-    box-shadow: var(--shadow-lift);
+    border-left: none;
+    border-right: none;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
     padding: var(--space-3) var(--space-4) var(--space-4);
     max-height: calc(100dvh - 64px);
     overflow-y: auto;
   }
 
-  .mobile-menu .menu-item {
-    justify-content: flex-start;
-    width: 100%;
+  .topbar-menu-mobile .menu-item {
     min-height: 48px;
     padding: 10px 12px;
-    font-size: 1rem;
-  }
-
-  .mobile-menu .reset-confirm {
-    flex-wrap: wrap;
-    padding: 6px 4px;
-  }
-
-  .mobile-menu .settings-group {
-    border-top: 1px solid var(--line);
-    padding-top: var(--space-3);
-    margin-top: var(--space-1);
+    font-size: calc(1rem * var(--font-scale));
   }
 
   .stage-chips {
@@ -2125,15 +2398,57 @@ textarea.input {
     min-height: 44px;
   }
 
-  .editor-mobile-picker {
+  .editor-mobile-area {
     display: grid;
+    gap: var(--space-2);
     padding: var(--space-3);
     border-bottom: 1px solid var(--line);
     background: var(--surface);
   }
 
-  .editor-focus .editor-mobile-picker {
+  .editor-focus .editor-mobile-area {
     display: none;
+  }
+
+  .editor-mobile-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-button);
+    padding: 4px;
+  }
+
+  .editor-mobile-tab {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: var(--text-small);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .editor-mobile-tab-active {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .editor-mobile-picker {
+    display: grid;
+  }
+
+  .editor-mobile-card {
+    max-height: 30dvh;
+    overflow-y: auto;
   }
 
   .editor-body {
@@ -2144,8 +2459,25 @@ textarea.input {
     display: none;
   }
 
-  .editor-pane {
-    padding: var(--space-3);
+  .editor-scroll {
+    padding: var(--space-3) var(--space-3) calc(var(--space-3) + 84px);
+  }
+
+  .editor-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .editor-toolbar .btn {
+    flex: none;
+  }
+
+  .word-indicator {
+    right: calc(var(--space-3) + env(safe-area-inset-right, 0px));
+    bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    padding: 6px 10px;
+    gap: var(--space-2);
   }
 
   .editor-meta {

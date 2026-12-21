@@ -6,6 +6,7 @@ import {
   chapterOneWordCount,
   countWords,
   displayTitle,
+  docToPlainText,
   exportFilename,
   manuscriptFilename,
   textToDoc,
@@ -114,5 +115,47 @@ describe('textToDoc', () => {
     expect(doc.type).toBe('doc')
     expect(doc.content).toHaveLength(2)
     expect(doc.content?.[0]?.content?.[0]?.text).toBe('Paragraf satu.')
+  })
+
+  it('baris *** menjadi pemisah scene dan kembali menjadi *** di teks polos', () => {
+    const doc = textToDoc('Adegan satu.\n\n***\n\nAdegan dua.')
+    expect(doc.content?.[1]?.type).toBe('horizontalRule')
+    expect(docToPlainText(doc)).toBe('Adegan satu.\n\n***\n\nAdegan dua.')
+  })
+})
+
+describe('docToPlainText', () => {
+  it('mempertahankan paragraf, judul, kutipan, dan pemisah scene untuk ekspor', () => {
+    const doc = {
+      type: 'doc' as const,
+      content: [
+        { type: 'heading', content: [{ type: 'text', text: 'Judul bagian' }] },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Arka ' },
+            { type: 'text', text: 'berhenti', marks: [{ type: 'bold' }] },
+            { type: 'text', text: '.' },
+          ],
+        },
+        { type: 'horizontalRule' },
+        {
+          type: 'blockquote',
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Api menyala biru.' }] },
+          ],
+        },
+      ],
+    }
+    expect(docToPlainText(doc)).toBe(
+      'Judul bagian\n\nArka berhenti.\n\n***\n\nApi menyala biru.',
+    )
+  })
+
+  it('ekspor .md dan .txt memuat pemisah scene *** apa adanya', () => {
+    const project = projectWithScenes()
+    project.scenes[1]!.content.text = 'Kabut turun ke dermaga.\n\n***\n\nApi menyala biru.'
+    expect(buildManuscriptExport(project, 'md')).toContain('\n***\n')
+    expect(buildManuscriptExport(project, 'txt')).toContain('\n***\n')
   })
 })

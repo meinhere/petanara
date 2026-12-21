@@ -7,14 +7,14 @@ import ReadingPage from '../features/publish/ReadingPage'
 import PrintView from '../features/publish/PrintView'
 import CelebrationCard from '../components/CelebrationCard'
 import BackupBanner from '../components/BackupBanner'
-import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
+import { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
+import TopbarMenu from '../components/TopbarMenu'
 import {
   BookIcon,
   DownloadIcon,
   EyeIcon,
   ListIcon,
   MapIcon,
-  MenuIcon,
   MoonIcon,
   ResetIcon,
   SunIcon,
@@ -58,9 +58,6 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuButtonRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void load()
@@ -105,41 +102,6 @@ export default function App() {
     document.documentElement.dataset.theme = theme === 'night' ? 'night' : ''
   }, [theme])
 
-  const closeMenu = () => {
-    setMenuOpen(false)
-    setConfirmReset(false)
-  }
-
-  // Menu hamburger HP: fokus masuk saat dibuka, Escape/klik luar menutup
-  // dan fokus kembali ke tombol hamburger.
-  useEffect(() => {
-    if (!menuOpen) return
-    menuRef.current?.querySelector<HTMLElement>('button')?.focus()
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(target) &&
-        menuButtonRef.current &&
-        !menuButtonRef.current.contains(target)
-      ) {
-        closeMenu()
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closeMenu()
-        menuButtonRef.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [menuOpen])
-
   const handleExport = () => {
     const blob = new Blob([exportProject(data)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -167,11 +129,25 @@ export default function App() {
 
   const completedCount = data.completed.length
 
-  // Aksi topbar yang sama dipakai bar desktop dan menu hamburger HP.
-  const renderHeaderActions = (inMenu: boolean) => {
-    const itemClass = inMenu ? 'btn btn-ghost menu-item' : 'btn btn-ghost'
+  // Aksi sekunder topbar: tinggal di dropdown "Menu" desktop dan di
+  // menu hamburger HP. Di desktop "Editor naskah" adalah tombol utama
+  // di luar dropdown, jadi tidak diulang di dalamnya.
+  const renderMenuActions = (close: () => void, includeEditor: boolean) => {
+    const itemClass = 'btn btn-ghost menu-item'
     return (
       <>
+        {includeEditor && (
+          <button
+            type="button"
+            className={itemClass}
+            onClick={() => {
+              openEditor()
+              close()
+            }}
+          >
+            <BookIcon /> Editor naskah
+          </button>
+        )}
         <button
           type="button"
           className={itemClass}
@@ -194,18 +170,8 @@ export default function App() {
           type="button"
           className={itemClass}
           onClick={() => {
-            openEditor()
-            if (inMenu) closeMenu()
-          }}
-        >
-          <BookIcon /> Editor naskah
-        </button>
-        <button
-          type="button"
-          className={itemClass}
-          onClick={() => {
             openReader()
-            if (inMenu) closeMenu()
+            close()
           }}
         >
           <EyeIcon /> Halaman baca
@@ -215,7 +181,7 @@ export default function App() {
           className={itemClass}
           onClick={() => {
             handleExport()
-            if (inMenu) closeMenu()
+            close()
           }}
         >
           <DownloadIcon /> Ekspor JSON
@@ -225,7 +191,7 @@ export default function App() {
           className={itemClass}
           onClick={() => {
             fileInput.current?.click()
-            if (inMenu) closeMenu()
+            close()
           }}
         >
           <UploadIcon /> Impor JSON
@@ -239,7 +205,7 @@ export default function App() {
               onClick={() => {
                 setConfirmReset(false)
                 void resetDemo()
-                if (inMenu) closeMenu()
+                close()
               }}
             >
               Ya, reset
@@ -253,14 +219,8 @@ export default function App() {
             <ResetIcon /> Reset demo
           </button>
         )}
-        {inMenu ? (
-          <>
-            <MotionOptions />
-            <CompactLabelOptions />
-          </>
-        ) : (
-          <MotionControl />
-        )}
+        <MotionOptions />
+        <CompactLabelOptions />
       </>
     )
   }
@@ -312,30 +272,29 @@ export default function App() {
             {completedCount} dari 8 tahap
           </span>
         </div>
-        <div className="header-actions">{renderHeaderActions(false)}</div>
-        <button
-          ref={menuButtonRef}
-          type="button"
-          className="icon-btn hamburger-btn"
-          aria-label="Menu utama"
-          aria-haspopup="true"
-          aria-expanded={menuOpen}
-          aria-controls="menu-utama"
-          onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
-        >
-          <MenuIcon />
-        </button>
-        {menuOpen && (
-          <div
-            ref={menuRef}
-            id="menu-utama"
-            className="mobile-menu"
-            role="group"
-            aria-label="Menu utama"
+        <div className="header-actions">
+          <button type="button" className="btn btn-primary" onClick={() => openEditor()}>
+            <BookIcon /> Editor naskah
+          </button>
+          <TopbarMenu
+            label="Menu"
+            variant="desktop"
+            onToggle={(open) => {
+              if (!open) setConfirmReset(false)
+            }}
           >
-            {renderHeaderActions(true)}
-          </div>
-        )}
+            {(close) => renderMenuActions(close, false)}
+          </TopbarMenu>
+        </div>
+        <TopbarMenu
+          label="Menu utama"
+          variant="mobile"
+          onToggle={(open) => {
+            if (!open) setConfirmReset(false)
+          }}
+        >
+          {(close) => renderMenuActions(close, true)}
+        </TopbarMenu>
         <input
           ref={fileInput}
           type="file"

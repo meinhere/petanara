@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useAppStore } from '../../lib/store'
 import {
   buildManuscriptExport,
+  chapterOneWordCount,
+  chapterWordCount,
   countWords,
+  docToPlainText,
   entryWordCount,
   manuscriptEntries,
   manuscriptFilename,
@@ -12,12 +15,13 @@ import {
   totalWordCount,
   type ManuscriptEntry,
 } from '../../lib/manuscript'
-import type { RichTextDocument } from '../../lib/types'
+import type { ProjectData, RichTextDocument } from '../../lib/types'
 import { downloadText } from '../publish/download'
 import { RhythmStrip } from '../rhythm/RhythmPanel'
 import {
   BackIcon,
   BookIcon,
+  ChevronDownIcon,
   DownloadIcon,
   FeatherIcon,
   FocusIcon,
@@ -25,7 +29,50 @@ import {
   TrashIcon,
 } from '../../components/icons'
 
-function EditorPane({ entry }: { entry: ManuscriptEntry }) {
+type ManuscriptSize = 'kecil' | 'sedang' | 'besar'
+
+const SIZE_SCALE: Record<ManuscriptSize, number> = {
+  kecil: 1,
+  sedang: 1.2,
+  besar: 1.45,
+}
+
+const SIZE_OPTIONS: { value: ManuscriptSize; label: string }[] = [
+  { value: 'kecil', label: 'Kecil' },
+  { value: 'sedang', label: 'Sedang' },
+  { value: 'besar', label: 'Besar' },
+]
+
+const SIZE_STORAGE_KEY = 'petanara-manuscript-size'
+
+function loadManuscriptSize(): ManuscriptSize {
+  try {
+    const saved = window.localStorage.getItem(SIZE_STORAGE_KEY)
+    if (saved === 'kecil' || saved === 'sedang' || saved === 'besar') return saved
+  } catch {
+    // localStorage tidak tersedia: pakai bawaan sedang.
+  }
+  return 'sedang'
+}
+
+interface EditorHeaderProps {
+  focusMode: boolean
+  onToggleFocus: () => void
+  onBack: () => void
+  onExport: (format: 'md' | 'txt') => void
+  textSize: ManuscriptSize
+  onTextSize: (size: ManuscriptSize) => void
+}
+
+function EditorPane({
+  entry,
+  project,
+  header,
+}: {
+  entry: ManuscriptEntry
+  project: ProjectData
+  header: EditorHeaderProps
+}) {
   const updateEntryContent = useAppStore((state) => state.updateEntryContent)
   const updateScene = useAppStore((state) => state.updateScene)
   const updateOutlineChapter = useAppStore((state) => state.updateOutlineChapter)
@@ -59,9 +106,10 @@ function EditorPane({ entry }: { entry: ManuscriptEntry }) {
       },
     },
     onUpdate: ({ editor: current }) => {
-      const text = current.getText({ blockSeparator: '\n\n' })
+      const doc = current.getJSON() as RichTextDocument
+      const text = docToPlainText(doc)
       setLocalText(text)
-      pendingRef.current = { doc: current.getJSON() as RichTextDocument, text }
+      pendingRef.current = { doc, text }
       setPending(true)
       if (timerRef.current) clearTimeout(timerRef.current)
       // Autosave cepat setelah berhenti mengetik; store melanjutkan ke IndexedDB.
@@ -83,6 +131,15 @@ function EditorPane({ entry }: { entry: ManuscriptEntry }) {
   }, [])
 
   const words = countWords(localText)
+  const storedEntryWords = entryWordCount(entry)
+  const chapterWords =
+    chapterWordCount(project, entry.babId) - storedEntryWords + words
+  const totalWords = totalWordCount(project) - storedEntryWords + words
+  const target = project.manuscript.targetBab1Kata
+  const babOneWords =
+    entry.bab === 1 ? chapterWords : chapterOneWordCount(project)
+  const targetPercent =
+    target > 0 ? Math.min(100, Math.round((babOneWords / target) * 100)) : 0
   const statusText = pending
     ? 'Menyimpan…'
     : saveStatus === 'error'
@@ -90,100 +147,419 @@ function EditorPane({ entry }: { entry: ManuscriptEntry }) {
       : saveStatus === 'saving'
         ? 'Menyimpan…'
         : `Tersimpan${savedAt ? ` ${savedAt}` : ''} — aman untuk dimuat ulang`
+  const shortStatus = pending || saveStatus === 'saving'
+    ? 'Menyimpan…'
+    : saveStatus === 'error'
+      ? 'Gagal simpan'
+      : `Tersimpan${savedAt ? ` ${savedAt}` : ''}`
 
   const setTitle = (judul: string) => {
     if (entry.kind === 'scene' && entry.scene) updateScene(entry.scene.id, { judul })
     if (entry.kind === 'chapter' && entry.chapter) updateOutlineChapter(entry.chapter.id, { judul })
   }
 
+  const entryLabel = `Bab ${entry.bab} · ${entry.judul.trim() || 'Tanpa judul'}`
+
   return (
     <section className="editor-pane" aria-label={`Editor ${entry.judul || 'tanpa judul'}`}>
-      <div className="editor-meta">
-        <div className="field editor-title-field">
-          <label htmlFor="editor-judul">Judul {entry.kind === 'scene' ? 'scene' : 'bab'}</label>
-          <input
-            id="editor-judul"
-            className="input editor-title-input"
-            type="text"
-            value={entry.judul}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={entry.kind === 'scene' ? 'Judul scene…' : 'Judul bab…'}
-          />
-        </div>
-        <div className="field editor-bab-field">
-          <label htmlFor="editor-bab">Bab outline</label>
-          {entry.kind === 'scene' && entry.scene ? (
-            <select
-              id="editor-bab"
-              className="input"
-              value={entry.babId}
-              onChange={(event) =>
-                updateScene(entry.scene!.id, { babId: event.target.value })
-              }
-            >
-              {outline.map((chapter, index) => (
-                <option key={chapter.id} value={chapter.id}>
-                  Bab {index + 1}
-                  {chapter.judul.trim() ? ` — ${chapter.judul.trim()}` : ''}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <p className="editor-bab-static" id="editor-bab">
-              Bab {entry.bab} (urutan diatur di Menara Plot)
+      <header className="editor-header editor-header-sticky">
+        <div className="editor-header-row">
+          <button type="button" className="btn btn-ghost" onClick={header.onBack}>
+            <BackIcon /> Kembali ke peta
+          </button>
+          <div className="editor-heading">
+            <h1 className="editor-title">{entryLabel}</h1>
+            <p className="editor-total">
+              {entry.kind === 'scene' ? 'Scene' : 'Bab'} · Editor naskah
             </p>
-          )}
+          </div>
+          <div className="editor-header-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-pressed={header.focusMode}
+              onClick={header.onToggleFocus}
+            >
+              <FocusIcon /> {header.focusMode ? 'Keluar mode fokus' : 'Mode fokus'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => header.onExport('md')}
+            >
+              <DownloadIcon /> Ekspor .md
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => header.onExport('txt')}
+            >
+              <DownloadIcon /> Ekspor .txt
+            </button>
+          </div>
         </div>
-        <p className="editor-counts" role="status">
-          Scene ini: <strong>{words} kata</strong>
-        </p>
-        <p className="save-status" role="status">
-          {statusText}
+
+        <div className="editor-header-row editor-header-meta">
+          <p className="editor-counts" role="status">
+            Scene ini: <strong>{words} kata</strong> · Bab ini:{' '}
+            <strong>{chapterWords} kata</strong> · Total {totalWords} kata
+            {entry.bab === 1 && (
+              <>
+                {' '}
+                · Bab 1 {targetPercent}% dari target {target} kata
+              </>
+            )}
+          </p>
+          <p className="save-status" role="status">
+            {statusText}
+          </p>
+          <div className="editor-size-control" role="group" aria-label="Ukuran teks naskah">
+            <span className="editor-size-label">Teks</span>
+            {SIZE_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`btn btn-ghost btn-small${header.textSize === option.value ? ' toolbar-active' : ''}`}
+                aria-pressed={header.textSize === option.value}
+                onClick={() => header.onTextSize(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="editor-toolbar" role="toolbar" aria-label="Format teks">
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            disabled={!editor?.can().undo()}
+            onClick={() => editor?.chain().focus().undo().run()}
+          >
+            Urungkan
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            disabled={!editor?.can().redo()}
+            onClick={() => editor?.chain().focus().redo().run()}
+          >
+            Ulangi
+          </button>
+          <span className="toolbar-separator" aria-hidden="true" />
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small${editor?.isActive('bold') ? ' toolbar-active' : ''}`}
+            aria-pressed={editor?.isActive('bold') ?? false}
+            onClick={() => editor?.chain().focus().toggleBold().run()}
+          >
+            Tebal
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small${editor?.isActive('italic') ? ' toolbar-active' : ''}`}
+            aria-pressed={editor?.isActive('italic') ?? false}
+            onClick={() => editor?.chain().focus().toggleItalic().run()}
+          >
+            Miring
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small${editor?.isActive('underline') ? ' toolbar-active' : ''}`}
+            aria-pressed={editor?.isActive('underline') ?? false}
+            onClick={() => editor?.chain().focus().toggleUnderline().run()}
+          >
+            Garis bawah
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small${editor?.isActive('heading', { level: 2 }) ? ' toolbar-active' : ''}`}
+            aria-pressed={editor?.isActive('heading', { level: 2 }) ?? false}
+            onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+          >
+            Judul bab
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small${editor?.isActive('blockquote') ? ' toolbar-active' : ''}`}
+            aria-pressed={editor?.isActive('blockquote') ?? false}
+            onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+          >
+            Kutipan
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+          >
+            Pemisah scene ***
+          </button>
+        </div>
+      </header>
+
+      <div className="editor-scroll">
+        <div className="editor-meta">
+          <div className="field editor-title-field">
+            <label htmlFor="editor-judul">Judul {entry.kind === 'scene' ? 'scene' : 'bab'}</label>
+            <input
+              id="editor-judul"
+              className="input editor-title-input"
+              type="text"
+              value={entry.judul}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder={entry.kind === 'scene' ? 'Judul scene…' : 'Judul bab…'}
+            />
+          </div>
+          <div className="field editor-bab-field">
+            <label htmlFor="editor-bab">Bab outline</label>
+            {entry.kind === 'scene' && entry.scene ? (
+              <select
+                id="editor-bab"
+                className="input"
+                value={entry.babId}
+                onChange={(event) =>
+                  updateScene(entry.scene!.id, { babId: event.target.value })
+                }
+              >
+                {outline.map((chapter, index) => (
+                  <option key={chapter.id} value={chapter.id}>
+                    Bab {index + 1}
+                    {chapter.judul.trim() ? ` — ${chapter.judul.trim()}` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="editor-bab-static" id="editor-bab">
+                Bab {entry.bab} (urutan diatur di Menara Plot)
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="editor-paper">
+          <EditorContent editor={editor} />
+        </div>
+        <p className="editor-note">
+          Editor tidak pernah mengubah tulisanmu sendiri. Semua kata di sini milikmu dan
+          tersimpan hanya di perangkat ini.
         </p>
       </div>
 
-      <div className="editor-toolbar" role="toolbar" aria-label="Format teks">
-        <button
-          type="button"
-          className={`btn btn-ghost btn-small${editor?.isActive('bold') ? ' toolbar-active' : ''}`}
-          aria-pressed={editor?.isActive('bold') ?? false}
-          onClick={() => editor?.chain().focus().toggleBold().run()}
-        >
-          Tebal
-        </button>
-        <button
-          type="button"
-          className={`btn btn-ghost btn-small${editor?.isActive('italic') ? ' toolbar-active' : ''}`}
-          aria-pressed={editor?.isActive('italic') ?? false}
-          onClick={() => editor?.chain().focus().toggleItalic().run()}
-        >
-          Miring
-        </button>
-        <button
-          type="button"
-          className={`btn btn-ghost btn-small${editor?.isActive('heading', { level: 2 }) ? ' toolbar-active' : ''}`}
-          aria-pressed={editor?.isActive('heading', { level: 2 }) ?? false}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-        >
-          Judul bagian
-        </button>
-        <button
-          type="button"
-          className={`btn btn-ghost btn-small${editor?.isActive('blockquote') ? ' toolbar-active' : ''}`}
-          aria-pressed={editor?.isActive('blockquote') ?? false}
-          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
-        >
-          Kutipan
-        </button>
+      <div className="word-indicator" role="status" aria-label="Indikator kata">
+        <span>
+          Scene <strong>{words}</strong>
+        </span>
+        <span>
+          Bab <strong>{chapterWords}</strong>
+        </span>
+        {entry.bab === 1 && <span>Target {targetPercent}%</span>}
+        <span className="word-indicator-status">{shortStatus}</span>
       </div>
+    </section>
+  )
+}
 
-      <div className="editor-paper">
-        <EditorContent editor={editor} />
+function RefSection({
+  title,
+  defaultOpen = false,
+  children,
+}: {
+  title: string
+  defaultOpen?: boolean
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <div className="ref-section">
+      <button
+        type="button"
+        className="ref-section-head"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>{title}</span>
+        <ChevronDownIcon className={`icon ref-chevron${open ? ' ref-chevron-open' : ''}`} />
+      </button>
+      {open && <div className="ref-section-body">{children}</div>}
+    </div>
+  )
+}
+
+function BabCard({
+  project,
+  entries,
+  selectedId,
+  onSelect,
+  onAddChapter,
+  onRemoveChapter,
+  canRemoveChapter,
+}: {
+  project: ProjectData
+  entries: ManuscriptEntry[]
+  selectedId: string | null
+  onSelect: (entryId: string) => void
+  onAddChapter: () => void
+  onRemoveChapter: () => void
+  canRemoveChapter: boolean
+}) {
+  const chapters = [...new Set(entries.map((entry) => entry.bab))].sort((a, b) => a - b)
+  const total = totalWordCount(project)
+  const target = project.manuscript.targetBab1Kata
+  const chapterWords = chapters.map((bab) => {
+    const chapter = project.outline[bab - 1]
+    return chapter ? chapterWordCount(project, chapter.id) : 0
+  })
+  const maxChapterWords = Math.max(1, ...chapterWords)
+
+  return (
+    <section className="sidebar-card sidebar-card-bab" aria-label="Daftar bab dan scene">
+      <header className="sidebar-card-head">
+        <BookIcon />
+        <h2>Bab</h2>
+        <span className="sidebar-card-count">
+          {chapters.length} bab · {total} kata
+        </span>
+      </header>
+      {chapters.map((bab, index) => {
+        const words = chapterWords[index] ?? 0
+        const percent =
+          bab === 1 && target > 0
+            ? Math.min(100, Math.round((words / target) * 100))
+            : Math.round((words / maxChapterWords) * 100)
+        const title = project.outline[bab - 1]?.judul.trim()
+        return (
+          <section key={bab} aria-label={`Bab ${bab}`} className="editor-chapter">
+            <div className="editor-chapter-head">
+              <h3 className="editor-chapter-title">
+                Bab {bab}
+                {title ? ` — ${title}` : ''}
+              </h3>
+              <span className="editor-chapter-words">{words} kata</span>
+            </div>
+            <div
+              className="chapter-progress"
+              role="progressbar"
+              aria-label={
+                bab === 1
+                  ? `Kemajuan Bab 1: ${percent}% dari target ${target} kata`
+                  : `Kata Bab ${bab} dibanding bab terpanjang: ${percent}%`
+              }
+              aria-valuenow={percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <span className="chapter-progress-fill" style={{ width: `${percent}%` }} />
+            </div>
+            <ul>
+              {entries
+                .filter((entry) => entry.bab === bab)
+                .map((entry) => (
+                  <li key={entry.entryId}>
+                    <button
+                      type="button"
+                      className={`editor-entry${selectedId === entry.entryId ? ' editor-entry-selected' : ''}`}
+                      aria-current={selectedId === entry.entryId ? 'true' : undefined}
+                      onClick={() => onSelect(entry.entryId)}
+                    >
+                      <span className="editor-entry-title">
+                        {entry.kind === 'scene' ? <FeatherIcon /> : <BookIcon />}
+                        {entry.judul.trim() || 'Tanpa judul'}
+                      </span>
+                      <span className="editor-entry-words">{entryWordCount(entry)} kata</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        )
+      })}
+      <div className="sidebar-card-foot">
+        <button type="button" className="btn btn-secondary" onClick={onAddChapter}>
+          <PlusIcon /> Tambah bab bebas
+        </button>
+        {canRemoveChapter && (
+          <button type="button" className="btn btn-ghost" onClick={onRemoveChapter}>
+            <TrashIcon /> Hapus bab ini
+          </button>
+        )}
       </div>
-      <p className="editor-note">
-        Editor tidak pernah mengubah tulisanmu sendiri. Semua kata di sini milikmu dan
-        tersimpan hanya di perangkat ini.
-      </p>
+    </section>
+  )
+}
+
+function ReferenceCard({ project }: { project: ProjectData }) {
+  const locations = project.lokasi.map((item) => item.trim()).filter(Boolean)
+  const itemCount =
+    project.characters.length + locations.length + (project.aturanDunia.trim() ? 1 : 0)
+  return (
+    <section className="sidebar-card sidebar-card-ref" aria-label="Referensi story bible">
+      <header className="sidebar-card-head">
+        <FeatherIcon />
+        <h2>Referensi</h2>
+        <span className="sidebar-card-count">{itemCount} entri</span>
+      </header>
+
+      <RefSection title="Premis & tema" defaultOpen>
+        {project.logline.trim() ? (
+          <>
+            <p className="ref-logline">{project.logline}</p>
+            {project.tema.trim() && (
+              <p>
+                <strong>Tema:</strong> {project.tema}
+              </p>
+            )}
+            {project.genre.trim() && (
+              <p>
+                <strong>Genre:</strong> {project.genre}
+              </p>
+            )}
+            {project.targetPembaca.trim() && (
+              <p>
+                <strong>Target pembaca:</strong> {project.targetPembaca}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="ref-empty">Belum diisi di Dermaga Premis.</p>
+        )}
+      </RefSection>
+
+      <RefSection title="Aturan dunia">
+        {project.aturanDunia.trim() ? (
+          <p className="ref-rules">{project.aturanDunia}</p>
+        ) : (
+          <p className="ref-empty">Belum diisi di Gunung Dunia.</p>
+        )}
+      </RefSection>
+
+      <RefSection title="Lokasi">
+        {locations.length > 0 ? (
+          <ul>
+            {locations.map((location) => (
+              <li key={location}>{location}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="ref-empty">Belum diisi di Gunung Dunia.</p>
+        )}
+      </RefSection>
+
+      <RefSection title="Karakter">
+        {project.characters.length > 0 ? (
+          <ul className="ref-characters">
+            {project.characters.map((character) => (
+              <li key={character.id}>
+                <strong>{character.nama.trim() || '(tanpa nama)'}</strong> — {character.peran}
+                {character.keinginan.trim() && (
+                  <span className="ref-character-want">Ingin: {character.keinginan}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="ref-empty">Belum diisi di Kota Karakter.</p>
+        )}
+      </RefSection>
     </section>
   )
 }
@@ -198,6 +574,8 @@ export default function ManuscriptEditor() {
   const removeOutlineChapter = useAppStore((state) => state.removeOutlineChapter)
   const selectStage = useAppStore((state) => state.selectStage)
   const [focusMode, setFocusMode] = useState(false)
+  const [textSize, setTextSize] = useState<ManuscriptSize>(loadManuscriptSize)
+  const [mobileTab, setMobileTab] = useState<'bab' | 'referensi'>('bab')
   // Pilihan pengguna di dalam editor menang; tanpa pilihan, ikuti entri
   // yang diminta saat editor dibuka (mis. "Tulis scene ini").
   const [pickedId, setSelectedId] = useState<string | null>(null)
@@ -206,13 +584,18 @@ export default function ManuscriptEditor() {
   const entries = useMemo(() => manuscriptEntries(data.project), [data.project])
   const selected =
     entries.find((entry) => entry.entryId === selectedId) ?? entries[0] ?? null
-  const total = totalWordCount(data.project)
-  const chapters = [...new Set(entries.map((entry) => entry.bab))].sort((a, b) => a - b)
 
   const handleAddChapter = () => {
     // Bab bebas di editor menjadi bab outline baru (tampil juga di Menara Plot).
     const id = addOutlineChapter()
     setSelectedId(`chapter:${id}`)
+  }
+
+  const handleRemoveChapter = () => {
+    if (selected?.kind === 'chapter' && selected.chapter) {
+      removeOutlineChapter(selected.chapter.id)
+      setSelectedId(null)
+    }
   }
 
   const handleExport = (format: 'md' | 'txt') => {
@@ -225,6 +608,15 @@ export default function ManuscriptEditor() {
     recordExport(format)
   }
 
+  const handleTextSize = (size: ManuscriptSize) => {
+    setTextSize(size)
+    try {
+      window.localStorage.setItem(SIZE_STORAGE_KEY, size)
+    } catch {
+      // Pilihan ukuran hanya kenyamanan baca; gagal simpan tidak fatal.
+    }
+  }
+
   if (!loaded) {
     return (
       <div className="editor-shell">
@@ -235,142 +627,108 @@ export default function ManuscriptEditor() {
     )
   }
 
+  const babCard = (
+    <BabCard
+      project={data.project}
+      entries={entries}
+      selectedId={selected?.entryId ?? null}
+      onSelect={setSelectedId}
+      onAddChapter={handleAddChapter}
+      onRemoveChapter={handleRemoveChapter}
+      canRemoveChapter={selected?.kind === 'chapter'}
+    />
+  )
+
   return (
-    <div className={`editor-shell${focusMode ? ' editor-focus' : ''}`}>
-      <header className="editor-header">
-        <button type="button" className="btn btn-ghost" onClick={closeEditor}>
-          <BackIcon /> Kembali ke peta
-        </button>
-        <div className="editor-heading">
-          <h1 className="editor-title">Editor naskah</h1>
-          <p className="editor-total" role="status">
-            Total {total} kata
-          </p>
-        </div>
-        <div className="editor-header-actions">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            aria-pressed={focusMode}
-            onClick={() => setFocusMode((value) => !value)}
-          >
-            <FocusIcon /> {focusMode ? 'Keluar mode fokus' : 'Mode fokus'}
+    <div
+      className={`editor-shell${focusMode ? ' editor-focus' : ''}`}
+      style={{ '--manuscript-scale': SIZE_SCALE[textSize] } as React.CSSProperties}
+    >
+      {!selected && (
+        <header className="editor-header">
+          <button type="button" className="btn btn-ghost" onClick={closeEditor}>
+            <BackIcon /> Kembali ke peta
           </button>
-          <button type="button" className="btn btn-secondary" onClick={() => handleExport('md')}>
-            <DownloadIcon /> Ekspor .md
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => handleExport('txt')}>
-            <DownloadIcon /> Ekspor .txt
-          </button>
-        </div>
-      </header>
+          <div className="editor-heading">
+            <h1 className="editor-title">Editor naskah</h1>
+            <p className="editor-total" role="status">
+              Total 0 kata
+            </p>
+          </div>
+        </header>
+      )}
 
       <RhythmStrip />
 
       {entries.length > 0 && (
-        <div className="field editor-mobile-picker">
-          <label htmlFor="editor-pemilih">Pilih scene atau bab</label>
-          <select
-            id="editor-pemilih"
-            className="input"
-            value={selected?.entryId ?? ''}
-            onChange={(event) => setSelectedId(event.target.value)}
-          >
-            {entries.map((entry) => (
-              <option key={entry.entryId} value={entry.entryId}>
-                Bab {entry.bab} · {entry.judul.trim() || 'Tanpa judul'} ({entryWordCount(entry)} kata)
-              </option>
-            ))}
-          </select>
+        <div className="editor-mobile-area">
+          <div className="editor-mobile-tabs" role="tablist" aria-label="Panel editor">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === 'bab'}
+              className={`editor-mobile-tab${mobileTab === 'bab' ? ' editor-mobile-tab-active' : ''}`}
+              onClick={() => setMobileTab('bab')}
+            >
+              <BookIcon /> Bab
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === 'referensi'}
+              className={`editor-mobile-tab${mobileTab === 'referensi' ? ' editor-mobile-tab-active' : ''}`}
+              onClick={() => setMobileTab('referensi')}
+            >
+              <FeatherIcon /> Referensi
+            </button>
+          </div>
+          {mobileTab === 'bab' ? (
+            <>
+              <div className="field editor-mobile-picker">
+                <label htmlFor="editor-pemilih">Pilih scene atau bab</label>
+                <select
+                  id="editor-pemilih"
+                  className="input"
+                  value={selected?.entryId ?? ''}
+                  onChange={(event) => setSelectedId(event.target.value)}
+                >
+                  {entries.map((entry) => (
+                    <option key={entry.entryId} value={entry.entryId}>
+                      Bab {entry.bab} · {entry.judul.trim() || 'Tanpa judul'} ({entryWordCount(entry)} kata)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="editor-mobile-card">{babCard}</div>
+            </>
+          ) : (
+            <div className="editor-mobile-card">
+              <ReferenceCard project={data.project} />
+            </div>
+          )}
         </div>
       )}
 
       <div className="editor-body">
-        <aside className="editor-list" aria-label="Daftar bab dan scene">
-          {chapters.map((bab) => (
-            <section key={bab} aria-label={`Bab ${bab}`} className="editor-chapter">
-              <h2 className="editor-chapter-title">
-                Bab {bab}
-                {data.project.outline[bab - 1]?.judul.trim()
-                  ? ` — ${data.project.outline[bab - 1]!.judul.trim()}`
-                  : ''}
-              </h2>
-              <ul>
-                {entries
-                  .filter((entry) => entry.bab === bab)
-                  .map((entry) => (
-                    <li key={entry.entryId}>
-                      <button
-                        type="button"
-                        className={`editor-entry${selected?.entryId === entry.entryId ? ' editor-entry-selected' : ''}`}
-                        aria-current={selected?.entryId === entry.entryId ? 'true' : undefined}
-                        onClick={() => setSelectedId(entry.entryId)}
-                      >
-                        <span className="editor-entry-title">
-                          {entry.kind === 'scene' ? <FeatherIcon /> : <BookIcon />}
-                          {entry.judul.trim() || 'Tanpa judul'}
-                        </span>
-                        <span className="editor-entry-words">{entryWordCount(entry)} kata</span>
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            </section>
-          ))}
-          <button type="button" className="btn btn-secondary" onClick={handleAddChapter}>
-            <PlusIcon /> Tambah bab bebas
-          </button>
-          {selected?.kind === 'chapter' && selected.chapter && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                removeOutlineChapter(selected.chapter!.id)
-                setSelectedId(null)
-              }}
-            >
-              <TrashIcon /> Hapus bab ini
-            </button>
-          )}
-
-          <section className="editor-reference" aria-label="Referensi story bible">
-            <h2 className="editor-chapter-title">Referensi</h2>
-            {data.project.characters.length > 0 && (
-              <>
-                <h3>Karakter</h3>
-                <ul>
-                  {data.project.characters.map((character) => (
-                    <li key={character.id}>
-                      {character.nama.trim() || '(tanpa nama)'} — {character.peran}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {data.project.lokasi.some((item) => item.trim()) && (
-              <>
-                <h3>Lokasi</h3>
-                <ul>
-                  {data.project.lokasi
-                    .map((item) => item.trim())
-                    .filter(Boolean)
-                    .map((location) => (
-                      <li key={location}>{location}</li>
-                    ))}
-                </ul>
-              </>
-            )}
-            {data.project.aturanDunia.trim() && (
-              <>
-                <h3>Aturan dunia</h3>
-                <p>{data.project.aturanDunia}</p>
-              </>
-            )}
-          </section>
+        <aside className="editor-list" aria-label="Panel bab dan referensi">
+          {babCard}
+          <ReferenceCard project={data.project} />
         </aside>
 
         {selected ? (
-          <EditorPane key={selected.entryId} entry={selected} />
+          <EditorPane
+            key={selected.entryId}
+            entry={selected}
+            project={data.project}
+            header={{
+              focusMode,
+              onToggleFocus: () => setFocusMode((value) => !value),
+              onBack: closeEditor,
+              onExport: handleExport,
+              textSize,
+              onTextSize: handleTextSize,
+            }}
+          />
         ) : (
           <section className="editor-empty" aria-label="Naskah kosong">
             <h2>Naskahmu masih kosong</h2>

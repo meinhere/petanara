@@ -188,13 +188,14 @@ test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', 
   const writeButton = page.getByRole('button', { name: 'Tulis scene ini' }).first()
   await writeButton.scrollIntoViewIfNeeded()
   await writeButton.click({ force: true })
-  await expect(page.getByRole('heading', { name: 'Editor naskah' })).toBeVisible()
+  // Header editor kini menyebut bab dan scene aktif.
+  await expect(page.getByRole('heading', { name: /Bab 1 ·/ })).toBeVisible()
   await page.locator('.manuscript-prose').click()
   await page.keyboard.type('Kabut turun ke dermaga sebelum fajar menyingsing.')
   await expect(page.getByText(/7 kata/).first()).toBeVisible()
   await page.waitForTimeout(1600)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Editor naskah' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Bab 1 ·/ })).toBeVisible()
   await expect(page.locator('.manuscript-prose')).toContainText(
     'Kabut turun ke dermaga sebelum fajar menyingsing.',
   )

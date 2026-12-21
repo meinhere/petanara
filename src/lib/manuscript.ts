@@ -151,6 +151,48 @@ export function totalWordCount(project: ProjectData): number {
   )
 }
 
+interface DocNode {
+  type?: string
+  text?: string
+  content?: DocNode[]
+}
+
+function inlineText(node: DocNode): string {
+  if (node.type === 'text') return node.text ?? ''
+  if (node.type === 'hardBreak') return '\n'
+  return (node.content ?? []).map(inlineText).join('')
+}
+
+function blockTexts(node: DocNode): string[] {
+  switch (node.type) {
+    case 'paragraph':
+    case 'heading':
+      return [inlineText(node)]
+    case 'horizontalRule':
+      // Pemisah scene tampil sebagai *** di semua ekspor teks.
+      return ['***']
+    case 'blockquote':
+    case 'bulletList':
+    case 'orderedList':
+    case 'listItem':
+      return (node.content ?? []).flatMap(blockTexts)
+    default:
+      return node.content ? node.content.flatMap(blockTexts) : []
+  }
+}
+
+/**
+ * Teks polos dari dokumen TipTap untuk hitung kata dan ekspor.
+ * Pemisah scene (horizontalRule) menjadi baris "***"; blok lain
+ * digabung dengan baris kosong seperti perilaku editor sebelumnya.
+ */
+export function docToPlainText(doc: RichTextDocument): string {
+  return blockTexts(doc as DocNode)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /** Ubah teks polos menjadi dokumen TipTap sederhana (satu paragraf per baris kosong). */
 export function textToDoc(text: string): RichTextDocument {
   const paragraphs = text
@@ -160,10 +202,14 @@ export function textToDoc(text: string): RichTextDocument {
   if (paragraphs.length === 0) return { type: 'doc', content: [{ type: 'paragraph' }] }
   return {
     type: 'doc',
-    content: paragraphs.map((paragraph) => ({
-      type: 'paragraph',
-      content: [{ type: 'text', text: paragraph }],
-    })),
+    content: paragraphs.map((paragraph) =>
+      paragraph === '***'
+        ? { type: 'horizontalRule' }
+        : {
+            type: 'paragraph',
+            content: [{ type: 'text', text: paragraph }],
+          },
+    ),
   }
 }
 
