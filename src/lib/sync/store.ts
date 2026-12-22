@@ -16,6 +16,7 @@ interface SyncStore extends SyncSnapshot {
   signOut: () => Promise<void>
   resolveChoice: (choice: ConflictChoice) => Promise<void>
   switchProject: (projectId: string) => Promise<void>
+  deleteProject: (projectId: string) => Promise<void>
   dismissNotice: () => void
 }
 
@@ -54,6 +55,10 @@ export const useSyncStore = create<SyncStore>(() => ({
   switchProject: async (projectId) => {
     const ready = await ensureEngine()
     await ready.switchProject(projectId)
+  },
+  deleteProject: async (projectId) => {
+    const ready = await ensureEngine()
+    await ready.deleteProject(projectId)
   },
   dismissNotice: () => {
     engine?.dismissNotice()

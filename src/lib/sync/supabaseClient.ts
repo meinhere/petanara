@@ -124,6 +124,13 @@ export async function createSupabaseSyncClient(
       return data ? toCloudProject(data as ProjectRow) : null
     },
 
+    async deleteProject(id) {
+      // RLS projects_delete_own membatasi ke baris milik pengguna;
+      // project_versions ikut terhapus lewat on delete cascade.
+      const { error } = await supabase.from('projects').delete().eq('id', id)
+      if (error) throw error
+    },
+
     async insertVersion(projectId, ownerId, version, document: ProjectState) {
       const { error } = await supabase.from('project_versions').insert({
         project_id: projectId,

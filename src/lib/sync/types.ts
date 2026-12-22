@@ -101,6 +101,12 @@ export interface SyncClient {
     title: string,
     document: ProjectState,
   ): Promise<CloudProject | null>
+  /**
+   * Hapus satu baris proyek cloud milik pengguna. RLS delete-own menjaga
+   * hanya pemilik yang bisa; riwayat versinya ikut terhapus lewat
+   * cascade di skema. Mesin menolak menghapus proyek aktif perangkat ini.
+   */
+  deleteProject(id: string): Promise<void>
   insertVersion(
     projectId: string,
     ownerId: string,

@@ -228,6 +228,10 @@ test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', 
     'Kabut turun ke dermaga sebelum fajar menyingsing.',
   )
 
+  // Mobile: ekspor hidup di tab Bab (header diringkas); desktop di header.
+  if ((page.viewportSize()?.width ?? 1440) <= 1023) {
+    await page.getByRole('tab', { name: /Bab/ }).click()
+  }
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Ekspor \.md/ }).click(),
@@ -241,6 +245,9 @@ test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', 
   exported += decoder.decode()
   expect(exported).toContain('Bab 1 — Kabut pertama')
   expect(exported).toContain('Kabut turun ke dermaga sebelum fajar menyingsing.')
+  if ((page.viewportSize()?.width ?? 1440) <= 1023) {
+    await page.getByRole('tab', { name: /Editor/ }).click()
+  }
 
   // Tahap 6: target 5 kata tercapai oleh 7 kata di editor.
   await page.getByRole('button', { name: 'Kembali ke peta' }).click()

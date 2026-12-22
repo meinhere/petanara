@@ -2298,7 +2298,11 @@ textarea.input {
   padding: 2px 10px;
 }
 
-.editor-mobile-area {
+/* Panel Bab/Referensi layar penuh + navigasi bawah hanya untuk mobile;
+   desktop memakai sidebar berdampingan seperti semula. */
+.editor-mobile-panel,
+.editor-bottom-nav,
+.editor-account-mobile {
   display: none;
 }
 
@@ -2868,44 +2872,208 @@ textarea.input {
     grid-template-columns: 1fr;
   }
 
+  /* --- Editor naskah mobile: satu tampilan penuh pada satu waktu.
+     Dulu panel Bab/Referensi (415px) + header (301px) bertumpuk di atas
+     editor sehingga area ketik terlihat hanya ~128px. Sekarang area
+     ketik memenuhi sisa layar; Bab/Referensi pindah ke tab bawah. --- */
   .editor-header {
-    padding: var(--space-3);
-  }
-
-  .editor-header-actions .btn {
-    min-height: 44px;
-  }
-
-  .editor-mobile-area {
-    display: grid;
+    padding: var(--space-2) var(--space-3);
     gap: var(--space-2);
-    padding: var(--space-3);
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .editor-focus .editor-mobile-area {
+  .editor-header-row {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+  }
+
+  .editor-header .btn {
+    min-height: 40px;
+    padding: 6px 10px;
+    white-space: nowrap;
+  }
+
+  .editor-action-desktop {
     display: none;
   }
 
-  .editor-mobile-tabs {
-    display: flex;
-    gap: 4px;
-    background: var(--surface-soft);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-button);
-    padding: 4px;
+  .editor-account-mobile {
+    display: inline-flex;
   }
 
-  .editor-mobile-tab {
+  .editor-heading {
+    min-width: 0;
+  }
+
+  .editor-title {
+    font-size: calc(1.15rem * var(--font-scale));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .editor-total {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .editor-header-meta {
+    flex-wrap: nowrap;
+  }
+
+  .editor-stats {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .editor-stats::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stat-chip {
+    flex: none;
+    padding: 4px 9px;
+  }
+
+  .editor-size-control {
+    flex: none;
+    margin-left: 0;
+  }
+
+  .editor-size-label {
+    display: none;
+  }
+
+  .editor-size-segmented .segmented-btn {
+    min-height: 36px;
+    padding: 2px 8px;
+  }
+
+  .editor-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .editor-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .editor-toolbar .btn {
+    flex: none;
+    min-height: 40px;
+  }
+
+  .editor-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .editor-body-mobile-hidden {
+    display: none;
+  }
+
+  .editor-list {
+    display: none;
+  }
+
+  .editor-scroll {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    /* Baris yang sedang diketik tidak tertutup keyboard virtual:
+       shell 100dvh menyusut mengikuti keyboard dan gulir menyisakan
+       ruang aman di bawah kursor. */
+    scroll-padding-bottom: 96px;
+  }
+
+  .editor-meta {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) 110px;
+    gap: var(--space-2);
+  }
+
+  .editor-paper {
+    width: 100%;
+    flex: 1;
+    display: flex;
+    padding: 16px 14px;
+  }
+
+  /* Pembungkus TipTap adalah item flex kertas; tanpa ini lebarnya
+     menyusut ke 0 saat scene kosong dan area ketik tidak bisa diklik. */
+  .editor-paper > div {
+    flex: 1;
+    width: 100%;
+    display: flex;
+  }
+
+  .manuscript-prose {
+    flex: 1;
+    width: 100%;
+    min-height: 38dvh;
+  }
+
+  .editor-note {
+    width: 100%;
+  }
+
+  .editor-mobile-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
+    padding: var(--space-3);
+    background: var(--bg);
+  }
+
+  .editor-focus .editor-mobile-panel,
+  .editor-focus .editor-bottom-nav {
+    display: none;
+  }
+
+  .editor-mobile-export {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .editor-mobile-export .btn {
+    flex: 1;
+    min-height: 48px;
+    justify-content: center;
+  }
+
+  .editor-entry {
+    min-height: 52px;
+  }
+
+  .editor-bottom-nav {
+    display: flex;
+    gap: 4px;
+    padding: 6px var(--space-3) calc(6px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .editor-bottom-tab {
     flex: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 44px;
-    border: none;
-    border-radius: 8px;
+    min-height: 52px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-button);
     background: transparent;
     color: var(--muted);
     font-family: var(--font-ui);
@@ -2914,49 +3082,15 @@ textarea.input {
     cursor: pointer;
   }
 
-  .editor-mobile-tab-active {
-    background: var(--surface);
+  .editor-bottom-tab-active {
+    background: var(--surface-soft);
+    border-color: var(--line);
+    color: var(--sea-deep);
+    box-shadow: inset 0 -3px 0 var(--gold);
+  }
+
+  [data-theme="night"] .editor-bottom-tab-active {
     color: var(--ink);
-    box-shadow: var(--shadow-soft);
-  }
-
-  .editor-mobile-picker {
-    display: grid;
-  }
-
-  .editor-mobile-card {
-    max-height: 30dvh;
-    overflow-y: auto;
-  }
-
-  .editor-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .editor-list {
-    display: none;
-  }
-
-  .editor-scroll {
-    padding: var(--space-3) var(--space-3) calc(var(--space-3) + 84px);
-  }
-
-  .editor-toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .editor-toolbar .btn {
-    flex: none;
-  }
-
-  .editor-meta {
-    grid-template-columns: minmax(0, 1fr) 96px;
-  }
-
-  .editor-paper {
-    padding: 20px 16px;
   }
 }
 
@@ -3132,6 +3266,50 @@ textarea.input {
   font-size: var(--text-small);
   color: var(--muted);
   line-height: 1.5;
+}
+
+.account-project-card {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.account-project-card .account-project {
+  width: 100%;
+  min-width: 0;
+}
+
+.account-project-active-label {
+  font-size: var(--text-small);
+  font-weight: 700;
+  color: var(--forest);
+}
+
+.account-project-delete {
+  justify-self: end;
+  color: var(--danger);
+}
+
+.account-project-confirm {
+  display: grid;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--surface-soft);
+  font-size: var(--text-small);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.account-project-confirm p {
+  margin: 0;
+}
+
+.account-project-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* Dialog pilihan konflik: keputusan versi tidak boleh tersembunyi. */

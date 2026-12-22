@@ -17,6 +17,7 @@ import {
 } from '../../lib/manuscript'
 import type { ProjectData, RichTextDocument } from '../../lib/types'
 import { downloadText } from '../publish/download'
+import { AccountMenu } from '../../components/AccountPanel'
 import {
   BackIcon,
   BookIcon,
@@ -180,9 +181,14 @@ function EditorPane({
             </p>
           </div>
           <div className="editor-header-actions">
+            {/* Di mobile header diringkas: mode fokus dan ekspor pindah
+                (ekspor ada di tab Bab), akun/sinkronisasi tetap terjangkau. */}
+            <span className="editor-account-mobile">
+              <AccountMenu />
+            </span>
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost editor-action-desktop"
               aria-pressed={header.focusMode}
               onClick={header.onToggleFocus}
             >
@@ -190,14 +196,14 @@ function EditorPane({
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary editor-action-desktop"
               onClick={() => header.onExport('md')}
             >
               <DownloadIcon /> Ekspor .md
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary editor-action-desktop"
               onClick={() => header.onExport('txt')}
             >
               <DownloadIcon /> Ekspor .txt
@@ -585,7 +591,9 @@ export default function ManuscriptEditor() {
   const selectStage = useAppStore((state) => state.selectStage)
   const [focusMode, setFocusMode] = useState(false)
   const [textSize, setTextSize] = useState<ManuscriptSize>(loadManuscriptSize)
-  const [mobileTab, setMobileTab] = useState<'bab' | 'referensi'>('bab')
+  // Mobile: satu tampilan penuh pada satu waktu (Editor | Bab | Referensi)
+  // lewat navigasi bawah; desktop mengabaikan tab ini (sidebar berdampingan).
+  const [mobileTab, setMobileTab] = useState<'editor' | 'bab' | 'referensi'>('editor')
   // Pilihan pengguna di dalam editor menang; tanpa pilihan, ikuti entri
   // yang diminta saat editor dibuka (mis. "Tulis scene ini").
   const [pickedId, setSelectedId] = useState<string | null>(null)
@@ -595,10 +603,18 @@ export default function ManuscriptEditor() {
   const selected =
     entries.find((entry) => entry.entryId === selectedId) ?? entries[0] ?? null
 
+  const handleSelect = (entryId: string) => {
+    setSelectedId(entryId)
+    // Memilih bab/scene (terutama dari tab Bab mobile) langsung
+    // mengembalikan penulis ke area ketik.
+    setMobileTab('editor')
+  }
+
   const handleAddChapter = () => {
     // Bab bebas di editor menjadi bab outline baru (tampil juga di Menara Plot).
     const id = addOutlineChapter()
     setSelectedId(`chapter:${id}`)
+    setMobileTab('editor')
   }
 
   const handleRemoveChapter = () => {
@@ -642,7 +658,7 @@ export default function ManuscriptEditor() {
       project={data.project}
       entries={entries}
       selectedId={selected?.entryId ?? null}
-      onSelect={setSelectedId}
+      onSelect={handleSelect}
       onAddChapter={handleAddChapter}
       onRemoveChapter={handleRemoveChapter}
       canRemoveChapter={selected?.kind === 'chapter'}
@@ -668,56 +684,38 @@ export default function ManuscriptEditor() {
         </header>
       )}
 
-      {entries.length > 0 && (
-        <div className="editor-mobile-area">
-          <div className="editor-mobile-tabs" role="tablist" aria-label="Panel editor">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'bab'}
-              className={`editor-mobile-tab${mobileTab === 'bab' ? ' editor-mobile-tab-active' : ''}`}
-              onClick={() => setMobileTab('bab')}
-            >
-              <BookIcon /> Bab
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'referensi'}
-              className={`editor-mobile-tab${mobileTab === 'referensi' ? ' editor-mobile-tab-active' : ''}`}
-              onClick={() => setMobileTab('referensi')}
-            >
-              <FeatherIcon /> Referensi
-            </button>
-          </div>
+      {/* Mobile: panel Bab/Referensi tampil penuh menggantikan editor,
+          bukan bertumpuk di atasnya. Editor tetap terpasang (disembunyikan
+          CSS) agar autosave dan posisi kursor tidak hilang. */}
+      {entries.length > 0 && mobileTab !== 'editor' && (
+        <div className="editor-mobile-panel">
           {mobileTab === 'bab' ? (
             <>
-              <div className="field editor-mobile-picker">
-                <label htmlFor="editor-pemilih">Pilih scene atau bab</label>
-                <select
-                  id="editor-pemilih"
-                  className="input"
-                  value={selected?.entryId ?? ''}
-                  onChange={(event) => setSelectedId(event.target.value)}
+              {babCard}
+              <div className="editor-mobile-export">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleExport('md')}
                 >
-                  {entries.map((entry) => (
-                    <option key={entry.entryId} value={entry.entryId}>
-                      Bab {entry.bab} · {entry.judul.trim() || 'Tanpa judul'} ({entryWordCount(entry)} kata)
-                    </option>
-                  ))}
-                </select>
+                  <DownloadIcon /> Ekspor .md
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleExport('txt')}
+                >
+                  <DownloadIcon /> Ekspor .txt
+                </button>
               </div>
-              <div className="editor-mobile-card">{babCard}</div>
             </>
           ) : (
-            <div className="editor-mobile-card">
-              <ReferenceCard project={data.project} />
-            </div>
+            <ReferenceCard project={data.project} />
           )}
         </div>
       )}
 
-      <div className="editor-body">
+      <div className={`editor-body${mobileTab !== 'editor' ? ' editor-body-mobile-hidden' : ''}`}>
         <aside className="editor-list" aria-label="Panel bab dan referensi">
           {babCard}
           <ReferenceCard project={data.project} />
@@ -762,6 +760,37 @@ export default function ManuscriptEditor() {
           </section>
         )}
       </div>
+      {entries.length > 0 && (
+        <nav className="editor-bottom-nav" role="tablist" aria-label="Panel editor">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'editor'}
+            className={`editor-bottom-tab${mobileTab === 'editor' ? ' editor-bottom-tab-active' : ''}`}
+            onClick={() => setMobileTab('editor')}
+          >
+            <FeatherIcon /> Editor
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'bab'}
+            className={`editor-bottom-tab${mobileTab === 'bab' ? ' editor-bottom-tab-active' : ''}`}
+            onClick={() => setMobileTab('bab')}
+          >
+            <BookIcon /> Bab
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'referensi'}
+            className={`editor-bottom-tab${mobileTab === 'referensi' ? ' editor-bottom-tab-active' : ''}`}
+            onClick={() => setMobileTab('referensi')}
+          >
+            <LayersIcon /> Referensi
+          </button>
+        </nav>
+      )}
     </div>
   )
 }

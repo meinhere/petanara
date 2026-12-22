@@ -143,7 +143,11 @@ function SignedInContent() {
   const activeProjectId = useSyncStore((state) => state.activeProjectId)
   const signOut = useSyncStore((state) => state.signOut)
   const switchProject = useSyncStore((state) => state.switchProject)
+  const deleteProject = useSyncStore((state) => state.deleteProject)
   const [busy, setBusy] = useState(false)
+  // Konfirmasi hapus dua langkah inline: id proyek yang sedang menunggu
+  // kepastian. Proyek aktif tidak pernah mendapat tombol hapus.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
 
   return (
     <div className="account-signed-in">
@@ -156,29 +160,86 @@ function SignedInContent() {
           <p className="settings-title">Proyek di cloud</p>
           {projects.map((project) => {
             const active = project.id === activeProjectId
+            const confirming = confirmingId === project.id
             return (
-              <button
-                key={project.id}
-                type="button"
-                className={`account-project${active ? ' account-project-active' : ''}`}
-                aria-current={active ? 'true' : undefined}
-                disabled={busy}
-                onClick={() => {
-                  if (active) return
-                  setBusy(true)
-                  void switchProject(project.id).finally(() => setBusy(false))
-                }}
-              >
-                <span className="account-project-title">
-                  {project.title}
-                  {active && <CheckIcon />}
-                </span>
-                <span className="account-project-meta">
-                  {project.wordCount.toLocaleString('id-ID')} kata ·{' '}
-                  {project.completedStages} dari 8 tahap · diubah{' '}
-                  {formatDateTime(project.updatedAt)}
-                </span>
-              </button>
+              <div key={project.id} className="account-project-card">
+                <button
+                  type="button"
+                  className={`account-project${active ? ' account-project-active' : ''}`}
+                  aria-current={active ? 'true' : undefined}
+                  disabled={busy}
+                  onClick={() => {
+                    if (active) return
+                    setConfirmingId(null)
+                    setBusy(true)
+                    void switchProject(project.id).finally(() => setBusy(false))
+                  }}
+                >
+                  <span className="account-project-title">
+                    {project.title}
+                    {active && <CheckIcon />}
+                  </span>
+                  <span className="account-project-meta">
+                    {project.wordCount.toLocaleString('id-ID')} kata ·{' '}
+                    {project.completedStages} dari 8 tahap · diubah{' '}
+                    {formatDateTime(project.updatedAt)}
+                  </span>
+                  {active && (
+                    <span className="account-project-active-label">
+                      Aktif di perangkat ini
+                    </span>
+                  )}
+                </button>
+                {!active && !confirming && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost account-project-delete"
+                    aria-label={`Hapus proyek ${project.title}`}
+                    disabled={busy}
+                    onClick={() => setConfirmingId(project.id)}
+                  >
+                    Hapus
+                  </button>
+                )}
+                {!active && confirming && (
+                  <div
+                    className="account-project-confirm"
+                    role="group"
+                    aria-label={`Konfirmasi hapus proyek ${project.title}`}
+                  >
+                    <p>
+                      Hapus &ldquo;{project.title}&rdquo; (
+                      {project.wordCount.toLocaleString('id-ID')} kata) dari
+                      cloud? Penghapusan ini tidak bisa dibatalkan, dan
+                      proyek aktif di perangkat ini tidak ikut terhapus.
+                    </p>
+                    <div className="account-project-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true)
+                          void deleteProject(project.id).finally(() => {
+                            setBusy(false)
+                            setConfirmingId(null)
+                          })
+                        }}
+                      >
+                        Ya, hapus
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        onClick={() => setConfirmingId(null)}
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )
           })}
         </div>

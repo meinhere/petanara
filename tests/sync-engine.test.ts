@@ -110,6 +110,13 @@ class MockClient implements SyncClient {
     row.updatedAt = '2026-12-22T09:00:00.000Z'
     return structuredClone(row)
   }
+  deleteCalls: string[] = []
+  async deleteProject(id: string) {
+    this.deleteCalls.push(id)
+    this.projects = this.projects.filter((row) => row.id !== id)
+    // Meniru on delete cascade project_versions di skema Supabase.
+    this.versions = this.versions.filter((row) => row.projectId !== id)
+  }
   async insertVersion(
     projectId: string,
     _ownerId: string,
@@ -191,6 +198,22 @@ function setup(localState: ProjectState, options: { online?: boolean } = {}) {
 
 async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 30))
+}
+
+/**
+ * Simulasikan tab/perangkat kedua yang membaca daftar cloud basi:
+ * daftar pertama terlihat kosong padahal barisnya sudah ada di server.
+ */
+function staleFirstList(client: MockClient) {
+  const real = client.listProjects.bind(client)
+  let first = true
+  client.listProjects = async (ownerId: string) => {
+    if (first) {
+      first = false
+      return []
+    }
+    return real(ownerId)
+  }
 }
 
 describe('mesin sinkronisasi V2.0', () => {
@@ -400,6 +423,118 @@ describe('mesin sinkronisasi V2.0', () => {
     expect(local.state.project.projectTitle).toBe('Novel B')
     expect(engine.getSnapshot().activeProjectId).toBe(other.id)
     expect(engine.getSnapshot().status).toBe('synced')
+  })
+
+  it('daftar basi + dokumen identik di cloud: baris diadopsi, tanpa duplikat', async () => {
+    const localState = makeState('Pemburu Naga di Atas Awan', 6054, 7)
+    const { client, engine, meta } = setup(localState)
+    // Tab/perangkat pertama sudah mengunggah dokumen yang sama persis.
+    const existing = await client.createProject(
+      USER.id,
+      'Pemburu Naga di Atas Awan',
+      makeState('Pemburu Naga di Atas Awan', 6054, 7),
+    )
+    staleFirstList(client)
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(client.projects).toHaveLength(1)
+    expect(engine.getSnapshot().status).toBe('synced')
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+    expect(engine.getSnapshot().activeProjectId).toBe(existing.id)
+    expect(meta.current?.projectId).toBe(existing.id)
+  })
+
+  it('daftar basi + proyek cloud berbeda: pilihan konflik, tanpa baris baru', async () => {
+    const { client, engine } = setup(makeState('Versi Laptop', 1000, 6))
+    await client.createProject(USER.id, 'Versi Cloud', makeState('Versi Cloud', 2000, 7))
+    staleFirstList(client)
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(client.projects).toHaveLength(1)
+    expect(engine.getSnapshot().status).toBe('conflict')
+    expect(engine.getSnapshot().pendingChoice?.local.wordCount).toBe(1000)
+    expect(engine.getSnapshot().pendingChoice?.cloud.wordCount).toBe(2000)
+  })
+
+  it('dorongan pertama meta-null + dokumen identik di cloud: diadopsi', async () => {
+    const { client, local, engine, meta } = setup(createEmptyState())
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(client.projects).toHaveLength(0)
+    // Perangkat lain mengunggah dokumen yang sama sebelum perangkat ini
+    // sempat mendorong apa pun (meta masih null di sini).
+    const existing = await client.createProject(
+      USER.id,
+      'Pemburu Naga di Atas Awan',
+      makeState('Pemburu Naga di Atas Awan', 6054, 7),
+    )
+    local.state = makeState('Pemburu Naga di Atas Awan', 6054, 7)
+    engine.notifyLocalChange()
+    await engine.flushPush()
+    expect(client.projects).toHaveLength(1)
+    expect(engine.getSnapshot().status).toBe('synced')
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+    expect(meta.current?.projectId).toBe(existing.id)
+  })
+
+  it('hapus proyek cloud non-aktif: berhasil, daftar dan notice diperbarui', async () => {
+    const localState = makeState('Pemburu Naga di Atas Awan', 6054, 7)
+    const { client, engine } = setup(localState)
+    // Duplikat telanjur ada: dua baris identik, yang terbaru jadi aktif.
+    const duplicate = await client.createProject(
+      USER.id,
+      'Pemburu Naga di Atas Awan',
+      makeState('Pemburu Naga di Atas Awan', 6054, 7),
+    )
+    const active = await client.createProject(
+      USER.id,
+      'Pemburu Naga di Atas Awan',
+      makeState('Pemburu Naga di Atas Awan', 6054, 7),
+    )
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(engine.getSnapshot().projects).toHaveLength(2)
+    expect(engine.getSnapshot().activeProjectId).toBe(active.id)
+    await engine.deleteProject(duplicate.id)
+    expect(client.deleteCalls).toEqual([duplicate.id])
+    expect(client.projects.map((row) => row.id)).toEqual([active.id])
+    expect(engine.getSnapshot().projects).toHaveLength(1)
+    expect(engine.getSnapshot().activeProjectId).toBe(active.id)
+    expect(engine.getSnapshot().notice).toContain('sudah terhapus')
+  })
+
+  it('hapus proyek aktif ditolak: baris tetap ada', async () => {
+    const { client, engine } = setup(makeState('Novel', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    const activeId = client.projects[0]!.id
+    await engine.deleteProject(activeId)
+    expect(client.deleteCalls).toEqual([])
+    expect(client.projects).toHaveLength(1)
+    expect(engine.getSnapshot().activeProjectId).toBe(activeId)
+    expect(engine.getSnapshot().notice).toContain('aktif di perangkat ini')
+  })
+
+  it('hapus saat pilihan konflik menunggu ditolak', async () => {
+    const { client, engine } = setup(makeState('Versi Laptop', 1000, 6))
+    const cloud = await client.createProject(
+      USER.id,
+      'Versi Cloud',
+      makeState('Versi Cloud', 2000, 7),
+    )
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(engine.getSnapshot().pendingChoice).not.toBeNull()
+    await engine.deleteProject(cloud.id)
+    expect(client.deleteCalls).toEqual([])
+    expect(client.projects).toHaveLength(1)
+    expect(engine.getSnapshot().notice).toContain('pilihan versi')
   })
 
   it('deteksi proyek kosong: satu logline saja sudah berisi', () => {

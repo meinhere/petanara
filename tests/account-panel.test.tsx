@@ -102,6 +102,42 @@ describe('panel akun V2.0', () => {
     expect(resolveChoice).toHaveBeenCalledWith('both')
   })
 
+  it('duplikat cloud: aktif berlabel tanpa tombol hapus, non-aktif hapus dua langkah', async () => {
+    const deleteProject = vi.fn(async () => undefined)
+    const duplicate = {
+      title: 'Pemburu Naga di Atas Awan',
+      wordCount: 6054,
+      completedStages: 7,
+      updatedAt: '2026-12-22T08:58:00.000Z',
+      version: 1,
+    }
+    useSyncStore.setState({
+      status: 'synced',
+      user: { id: 'user-1', email: 'sabil@example.com' },
+      projects: [
+        { ...duplicate, id: 'cloud-aktif' },
+        { ...duplicate, id: 'cloud-duplikat' },
+      ],
+      activeProjectId: 'cloud-aktif',
+      deleteProject,
+    })
+    render(<AccountSection />)
+    expect(screen.getByText('Aktif di perangkat ini')).toBeInTheDocument()
+    // Hanya proyek non-aktif yang punya tombol hapus.
+    const deleteButtons = screen.getAllByRole('button', {
+      name: /hapus proyek pemburu naga di atas awan/i,
+    })
+    expect(deleteButtons).toHaveLength(1)
+    await userEvent.click(deleteButtons[0]!)
+    // Langkah pertama hanya konfirmasi: menyebut judul + jumlah kata,
+    // belum menghapus apa pun.
+    expect(screen.getByText(/dari cloud\?/)).toBeInTheDocument()
+    expect(screen.getByText(/6\.054 kata\)/)).toBeInTheDocument()
+    expect(deleteProject).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: /ya, hapus/i }))
+    expect(deleteProject).toHaveBeenCalledWith('cloud-duplikat')
+  })
+
   it('pemberitahuan salinan konflik bisa ditutup pengguna', async () => {
     const dismissNotice = vi.fn()
     useSyncStore.setState({

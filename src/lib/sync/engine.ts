@@ -136,6 +136,8 @@ export class SyncEngine {
   private unsubscribeAuth: (() => void) | null = null
   private unsubscribeRealtime: (() => void) | null = null
   private initialized = false
+  /** Rekonsiliasi masuk yang sedang berjalan, agar signIn bisa menunggunya. */
+  private authTask: Promise<void> | null = null
 
   constructor(options: SyncEngineOptions) {
     this.client = options.client
@@ -203,14 +205,25 @@ export class SyncEngine {
 
   private async handleAuthChange(user: SyncUser | null): Promise<void> {
     const current = this.snapshot.user
-    if (user && current && user.id === current.id) return // refresh token dsb.
+    if (user && current && user.id === current.id) {
+      // Refresh token, atau signIn yang balapan dengan event auth:
+      // tunggu rekonsiliasi yang sama, jangan mulai yang kedua.
+      if (this.authTask) await this.authTask
+      return
+    }
     if (!user) {
       if (current) this.handleSignedOut()
       return
     }
     this.emit({ user, status: 'syncing', errorMessage: null })
     this.startRealtime(user)
-    await this.enqueue(() => this.reconcile(user))
+    const task = this.enqueue(() => this.reconcile(user))
+    this.authTask = task
+    try {
+      await task
+    } finally {
+      if (this.authTask === task) this.authTask = null
+    }
   }
 
   private handleSignedOut() {
@@ -418,15 +431,9 @@ export class SyncEngine {
           this.emit({ status: 'synced', pendingPush: false })
           return
         }
-        // Kasus laptop Sabil: proyek lokal berisi diunggah apa adanya.
-        const row = await this.client.createProject(
-          user.id,
-          projectTitle(localState),
-          localState,
-        )
-        this.cloudCache = [row]
-        this.refreshSummaries()
-        this.markSynced(row, localHash)
+        // Kasus laptop Sabil: proyek lokal berisi diunggah apa adanya,
+        // lewat pengaman antiduplikat (daftar ulang sebelum insert).
+        await this.createInitialProject(user, localState)
         return
       }
 
@@ -450,6 +457,54 @@ export class SyncEngine {
         pendingPush: true,
       })
     }
+  }
+
+  /**
+   * Unggahan pertama dari perangkat yang belum punya meta: daftar ulang
+   * proyek cloud tepat sebelum insert, jangan percaya daftar yang
+   * mungkin basi. Tab/perangkat kedua yang tadi membaca cloud kosong
+   * bisa saja sudah mengunggah dokumen yang sama persis — baris itu
+   * diadopsi sebagai proyek aktif, bukan diduplikat. Bila cloud berisi
+   * proyek yang berbeda, tidak ada baris baru yang dibuat diam-diam:
+   * pengguna memilih lewat dialog konflik yang sudah ada.
+   *
+   * Batas jujurnya: dua insert yang benar-benar simultan (keduanya
+   * daftar ulang sebelum salah satu insert mendarat) masih bisa
+   * menghasilkan duplikat — menutup itu butuh kunci unik di database.
+   * Pengaman ini menutup jalur nyata tab/perangkat kedua yang membaca
+   * daftar basi, dan duplikat yang telanjur ada bisa dihapus aman dari
+   * panel akun (deleteProject).
+   */
+  private async createInitialProject(
+    user: SyncUser,
+    localState: ProjectState,
+  ): Promise<void> {
+    if (!this.client) return
+    const localHash = documentHash(localState)
+    this.cloudCache = await this.client.listProjects(user.id)
+    this.refreshSummaries()
+    const byNewest = [...this.cloudCache].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    )
+    const identical = byNewest.find((row) =>
+      documentsEqual(localState, row.document),
+    )
+    if (identical) {
+      this.markSynced(identical, localHash)
+      return
+    }
+    if (byNewest.length > 0) {
+      this.raiseChoice(localState, byNewest[0]!)
+      return
+    }
+    const row = await this.client.createProject(
+      user.id,
+      projectTitle(localState),
+      localState,
+    )
+    this.cloudCache = [row]
+    this.refreshSummaries()
+    this.markSynced(row, localHash)
   }
 
   private raiseChoice(localState: ProjectState, cloudRow: CloudProject) {
@@ -577,14 +632,9 @@ export class SyncEngine {
           this.emit({ pendingPush: false, status: 'synced' })
           return
         }
-        const row = await this.client.createProject(
-          user.id,
-          projectTitle(localState),
-          localState,
-        )
-        this.cloudCache = [...this.cloudCache, row]
-        this.refreshSummaries()
-        this.markSynced(row, localHash)
+        // Unggahan pertama dari perangkat ini: pengaman yang sama
+        // seperti rekonsiliasi, jangan membuat baris baru membabi buta.
+        await this.createInitialProject(user, localState)
         return
       }
 
@@ -727,6 +777,55 @@ export class SyncEngine {
           return
         }
         await this.applyCloudRow(row)
+      } catch (error) {
+        this.emit({
+          status: this.isOnline() && !isNetworkError(error) ? 'error' : 'offline',
+          errorMessage: friendlyError(error),
+        })
+      }
+    })
+  }
+
+  /**
+   * Hapus proyek cloud yang tidak aktif di perangkat ini — jalan aman
+   * membersihkan duplikat unggahan pertama. Proyek aktif tidak pernah
+   * bisa dihapus dari sini (berpindah dulu bila memang itu maunya),
+   * dan penghapusan menunggu bila pilihan konflik belum diputuskan,
+   * agar baris yang sedang dipertimbangkan tidak hilang di tengah jalan.
+   */
+  async deleteProject(projectId: string): Promise<void> {
+    await this.enqueue(async () => {
+      const user = this.snapshot.user
+      if (!this.client || !user) return
+      if (this.snapshot.pendingChoice) {
+        this.emit({
+          notice:
+            'Selesaikan dulu pilihan versi yang sedang menunggu, baru menghapus proyek cloud.',
+        })
+        return
+      }
+      if (
+        this.meta?.projectId === projectId ||
+        this.snapshot.activeProjectId === projectId
+      ) {
+        this.emit({
+          notice:
+            'Proyek yang sedang aktif di perangkat ini tidak bisa dihapus. Berpindah ke proyek lain dulu bila memang ingin menghapusnya.',
+        })
+        return
+      }
+      const row = this.cloudCache.find((item) => item.id === projectId)
+      const title = row ? summarizeCloudProject(row).title : null
+      try {
+        await this.client.deleteProject(projectId)
+        this.cloudCache = this.cloudCache.filter((item) => item.id !== projectId)
+        this.refreshSummaries()
+        this.emit({
+          notice: title
+            ? `Proyek cloud "${title}" sudah terhapus.`
+            : 'Proyek cloud itu sudah terhapus.',
+          errorMessage: null,
+        })
       } catch (error) {
         this.emit({
           status: this.isOnline() && !isNetworkError(error) ? 'error' : 'offline',

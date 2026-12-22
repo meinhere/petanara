@@ -29,6 +29,17 @@ function seedProject() {
       hasil: 'Kontrak ditandatangani',
       content: { doc: null, text: 'Pagi di kota itu berbau besi panas.' },
     },
+    {
+      id: 's2',
+      babId: 'bab1',
+      urutan: 2,
+      judul: 'Hutan Abu',
+      lokasi: 'Hutan Abu',
+      tujuan: 'Memburu naga',
+      halangan: 'Api biru',
+      hasil: 'Pisau berhenti',
+      content: { doc: null, text: 'Abu turun seperti salju kotor.' },
+    },
   ]
   state.completed = ['dermaga-premis', 'gunung-dunia', 'kota-karakter', 'menara-plot', 'hutan-scene']
   useAppStore.setState({ loaded: true, data: state, editorEntryId: 'scene:s1' })
@@ -73,8 +84,8 @@ describe('UI editor naskah', () => {
     expect(screen.getByRole('heading', { name: /Bab 1 · Papan kontrak/ })).toBeInTheDocument()
     const stats = screen.getByRole('status', { name: /Scene ini 7 kata/ })
     expect(stats).toHaveTextContent('Scene 7')
-    expect(stats).toHaveTextContent('Bab 7')
-    expect(stats).toHaveTextContent('Total 7')
+    expect(stats).toHaveTextContent('Bab 12')
+    expect(stats).toHaveTextContent('Total 12')
     expect(stats).toHaveTextContent('Target 1%')
     // Editor disederhanakan: tanpa strip ritme/kalender dan tanpa
     // indikator melayang; statistik hidup di header sticky.
@@ -125,6 +136,43 @@ describe('UI editor naskah', () => {
     fireEvent.click(besar)
     expect(besar).toHaveAttribute('aria-pressed', 'true')
     expect(window.localStorage.getItem('petanara-manuscript-size')).toBe('besar')
+  })
+
+  it('mobile: tab bawah Editor/Bab/Referensi, satu tampilan penuh pada satu waktu', () => {
+    const { container } = render(<ManuscriptEditor />)
+    const tabEditor = screen.getByRole('tab', { name: /Editor/ })
+    const tabBab = screen.getByRole('tab', { name: /Bab/ })
+    const tabReferensi = screen.getByRole('tab', { name: /Referensi/ })
+    // Bawaan: langsung area ketik, tanpa panel Bab/Referensi bertumpuk.
+    expect(tabEditor).toHaveAttribute('aria-selected', 'true')
+    expect(container.querySelector('.editor-mobile-panel')).toBeNull()
+    expect(container.querySelector('.editor-body')).not.toHaveClass(
+      'editor-body-mobile-hidden',
+    )
+
+    fireEvent.click(tabBab)
+    expect(tabBab).toHaveAttribute('aria-selected', 'true')
+    const panel = container.querySelector('.editor-mobile-panel')
+    expect(panel).not.toBeNull()
+    expect(container.querySelector('.editor-body')).toHaveClass(
+      'editor-body-mobile-hidden',
+    )
+
+    // Memilih scene dari tab Bab langsung kembali ke Editor.
+    fireEvent.click(within(panel as HTMLElement).getByRole('button', { name: /Hutan Abu/ }))
+    expect(tabEditor).toHaveAttribute('aria-selected', 'true')
+    expect(container.querySelector('.editor-mobile-panel')).toBeNull()
+    expect(
+      screen.getByRole('heading', { name: /Bab 1 · Hutan Abu/ }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(tabReferensi)
+    const refPanel = container.querySelector('.editor-mobile-panel')
+    expect(
+      within(refPanel as HTMLElement).getByRole('heading', { name: 'Referensi' }),
+    ).toBeInTheDocument()
+    fireEvent.click(tabEditor)
+    expect(container.querySelector('.editor-mobile-panel')).toBeNull()
   })
 
   it('pemisah scene masuk ke teks naskah sebagai ***', async () => {
