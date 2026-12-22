@@ -331,7 +331,49 @@ test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', 
 
   await page.getByRole('button', { name: 'Lihat halaman baca' }).click()
   await expect(page.getByRole('heading', { name: 'Halaman baca' })).toBeVisible()
+  // Pembaca berhalaman: judul, ringkasan, lalu 2 bab outline = 4 halaman.
+  await expect(page.getByLabel('Halaman 1 dari 4', { exact: true })).toBeVisible()
+  const isMobileViewport = (page.viewportSize()?.width ?? 1440) <= 767
+  if (isMobileViewport) {
+    // Mobile: tanpa judul novel; unduhan dalam dropdown titik tiga.
+    await expect(page.locator('.reader-topbar-title')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Menu unduh' }).click()
+    const downloadMenu = page.getByRole('menu', { name: 'Unduh naskah' })
+    await expect(
+      downloadMenu.getByRole('menuitem', { name: 'Unduh HTML' }),
+    ).toBeVisible()
+    await expect(
+      downloadMenu.getByRole('menuitem', { name: 'Ekspor PDF' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(downloadMenu).toHaveCount(0)
+  } else {
+    // Desktop: judul novel setelah tombol kembali; kedua tombol unduh
+    // langsung di kanan topbar.
+    await expect(page.locator('.reader-topbar-title')).toHaveText(
+      'Api Terakhir di Mercusuar',
+    )
+    await expect(
+      page.locator('.reader-topbar-right').getByRole('button', { name: 'Unduh HTML' }),
+    ).toBeVisible()
+    await expect(
+      page.locator('.reader-topbar-right').getByRole('button', { name: 'Ekspor PDF' }),
+    ).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Daftar isi' }).click()
+  // Drawer daftar isi tidak lagi berisi tombol unduh.
+  const drawer = page.getByRole('complementary', { name: 'Daftar isi' })
+  await expect(drawer.getByRole('button', { name: 'Unduh HTML' })).toHaveCount(0)
+  await expect(drawer.getByRole('button', { name: 'Ekspor PDF' })).toHaveCount(0)
+  await page.getByRole('button', { name: /Bab 1 — Kabut pertama/ }).click()
+  await expect(page.getByLabel('Halaman 3 dari 4', { exact: true })).toBeVisible()
   await expect(page.getByText('Kabut turun ke dermaga sebelum fajar menyingsing.')).toBeVisible()
+  await page.getByRole('button', { name: 'Zoom masuk' }).click()
+  await expect(page.getByRole('button', { name: /Zoom 110 persen/ })).toBeVisible()
+  await page.getByRole('button', { name: /Putar halaman/ }).click()
+  await expect(
+    page.getByRole('button', { name: 'Putar halaman. Sekarang 90 derajat' }),
+  ).toBeVisible()
   await expect(page.locator('canvas')).toHaveCount(0)
   await page.getByRole('button', { name: 'Kembali ke peta' }).click()
   await page.getByRole('button', { name: /Tahap 8 dari 8: Gerbang Terbit/ }).first().click()
@@ -385,6 +427,7 @@ test('rute baca dan cetak tidak memuat chunk three.js dan tidak me-render Canvas
 
   await page.goto('/#baca')
   await expect(page.getByRole('heading', { name: 'Halaman baca' })).toBeVisible()
+  await expect(page.getByLabel('Halaman 1 dari 3', { exact: true })).toBeVisible()
   await expect(page.getByText(/hanya bekerja di perangkat ini/)).toBeVisible()
   await expect(page.locator('canvas')).toHaveCount(0)
 
