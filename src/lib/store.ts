@@ -5,6 +5,8 @@ import {
   newId,
   type Character,
   type CharacterRole,
+  type ChapterStatus,
+  type CoverSide,
   type ExportFormat,
   type ManuscriptContent,
   type OutlineChapter,
@@ -17,6 +19,7 @@ import {
 } from './types'
 import { useMediaQuery } from './useMediaQuery'
 import * as repository from './repository'
+import type { LocalBookSummary } from './repository'
 import { totalWordCount } from './manuscript'
 import {
   jakartaDateKey,
@@ -81,6 +84,9 @@ interface FocusRequest {
 
 interface AppStore {
   data: ProjectState
+  /** Rak buku lokal: ringkasan semua buku di perangkat ini. */
+  books: LocalBookSummary[]
+  activeBookId: string | null
   loaded: boolean
   loadError: string | null
   saveStatus: SaveStatus
@@ -98,6 +104,8 @@ interface AppStore {
   motionMode: MotionMode
   focusRequest: FocusRequest
   justCompleted: StageId | null
+  /** Fase serial yang disorot di panel (dari penanda lingkaran pulau). */
+  serialPhaseFocus: ChapterStatus | null
   /** Target kata harian ritme menulis (tersimpan di localStorage, di luar skema proyek). */
   dailyTarget: number
   /** Snapshot total kata per tanggal Asia/Jakarta untuk delta & streak. */
@@ -148,24 +156,44 @@ interface AppStore {
   setCompactLabels: (mode: CompactLabelsMode) => void
   setMotionMode: (mode: MotionMode) => void
   focusIsland: () => void
-  flushSave: () => void
-  resetDemo: () => Promise<void>
+  flushSave: () => Promise<void>
+  /**
+   * Buat buku baru kosong di rak dan jadikan aktif. Buku lama tidak
+   * dihapus. Orkestrasi sinkronisasi (dorong dulu, lepas kaitan cloud)
+   * ada di sync/store agar buku baru tidak menimpa baris cloud lama.
+   */
+  createBook: () => Promise<void>
+  switchBook: (id: string) => Promise<boolean>
+  /** Hapus buku non-aktif dari rak; buku aktif tidak bisa dihapus. */
+  deleteBook: (id: string) => Promise<boolean>
+  refreshBooks: () => Promise<void>
+  setChapterStatus: (babId: string, status: ChapterStatus) => void
+  setChapterTargetKata: (babId: string, target: number) => void
+  setChapterRevisionCheck: (babId: string, itemId: string, checked: boolean) => void
+  /** Buka panel Gerbang Terbit terfokus pada satu fase serial. */
+  openSerialPhase: (phase: ChapterStatus) => void
+  clearSerialPhaseFocus: () => void
+  /** Pasang/hapus sampul satu sisi buku aktif (data URL terkompresi). */
+  setCover: (side: CoverSide, dataUrl: string | null) => void
   importData: (state: ProjectState) => Promise<void>
   /** Terapkan dokumen dari cloud (sinkronisasi V2.0) ke perangkat ini. */
-  applySyncedData: (state: ProjectState) => Promise<void>
+  applySyncedData: (state: ProjectState, cloudProjectId?: string) => Promise<void>
   clearJustCompleted: () => void
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 
-function saveNow(get: () => AppStore, set: (partial: Partial<AppStore>) => void) {
+function saveNow(
+  get: () => AppStore,
+  set: (partial: Partial<AppStore>) => void,
+): Promise<void> {
   if (saveTimer) clearTimeout(saveTimer)
   set({ saveStatus: 'saving' })
   const snapshot: ProjectState = {
     ...get().data,
     updatedAt: new Date().toISOString(),
   }
-  repository
+  return repository
     .saveState(snapshot)
     .then(() => {
       set({
@@ -268,6 +296,8 @@ const initialBackup = loadBackupState()
 
 export const useAppStore = create<AppStore>((set, get) => ({
   data: createEmptyState(),
+  books: [],
+  activeBookId: null,
   loaded: false,
   loadError: null,
   saveStatus: 'idle',
@@ -289,6 +319,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   motionMode: initialMotionMode(),
   focusRequest: { target: 'island', nonce: 0 },
   justCompleted: null,
+  serialPhaseFocus: null,
   dailyTarget: initialRhythm.targetHarian,
   snapshots: initialRhythm.snapshots,
   lastJsonExportAt: initialBackup.lastExportAt,
@@ -296,11 +327,17 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   load: async () => {
     try {
-      const data = await repository.getState()
+      const library = await repository.getLibrary()
+      const activeEntry =
+        library.entries.find((entry) => entry.id === library.activeId) ??
+        library.entries[0]!
+      const data = activeEntry.state
       const current = currentStageIndex(data.completed)
       const currentStage = STAGES[current] ?? STAGES[STAGES.length - 1]
       set({
         data,
+        books: repository.summarizeLibrary(library),
+        activeBookId: library.activeId,
         loaded: true,
         selectedStageId: currentStage?.id ?? 'dermaga-premis',
         started: data.completed.length > 0,
@@ -373,6 +410,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
       judul: '',
       isi: '',
       content: { ...EMPTY_CONTENT },
+      status: 'scene',
+      targetKata: 1000,
+      revisionChecks: {},
     }
     get().updateProject({
       outline: [...get().data.project.outline, chapter],
@@ -749,19 +789,28 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }))
   },
 
-  flushSave: () => {
-    if (saveTimer) saveNow(get, set)
+  flushSave: async () => {
+    // Ditunggu pemanggil buat/pindah buku agar isian terakhir buku
+    // lama mendarat sebelum rak berganti buku aktif.
+    if (saveTimer) await saveNow(get, set)
   },
 
-  resetDemo: async () => {
-    const fresh = await repository.resetState()
-    // Demo baru mulai dari ritme kosong; target harian pilihan pengguna tetap.
-    set({ snapshots: {} })
-    saveRhythm({ targetHarian: get().dailyTarget, snapshots: {} })
-    set({ lastJsonExportAt: null, exportSnoozeUntil: null })
-    saveBackupState({ lastExportAt: null, snoozeUntil: null })
+  refreshBooks: async () => {
+    const library = await repository.getLibrary()
     set({
-      data: fresh,
+      books: repository.summarizeLibrary(library),
+      activeBookId: library.activeId,
+    })
+  },
+
+  createBook: async () => {
+    // Isian buku lama yang masih di debounce harus mendarat dulu.
+    await get().flushSave()
+    const { library, entry } = await repository.createLocalBook()
+    set({
+      data: entry.state,
+      books: repository.summarizeLibrary(library),
+      activeBookId: library.activeId,
       selectedStageId: 'dermaga-premis',
       panelOpen: false,
       editorOpen: false,
@@ -770,24 +819,87 @@ export const useAppStore = create<AppStore>((set, get) => ({
       printOpen: false,
       started: false,
       justCompleted: null,
+      serialPhaseFocus: null,
       saveStatus: 'saved',
     })
+    replaceHash('')
     get().focusIsland()
   },
 
-  importData: async (state) => {
-    await repository.saveState(state)
-    const current = currentStageIndex(state.completed)
+  switchBook: async (id) => {
+    if (id === get().activeBookId) return true
+    await get().flushSave()
+    const result = await repository.switchLocalBook(id)
+    if (!result) return false
+    const { library, entry } = result
+    const current = currentStageIndex(entry.state.completed)
     const stage = STAGES[current] ?? STAGES[STAGES.length - 1]
     set({
-      data: state,
+      data: entry.state,
+      books: repository.summarizeLibrary(library),
+      activeBookId: library.activeId,
       selectedStageId: stage?.id ?? 'dermaga-premis',
       panelOpen: false,
       editorOpen: false,
       editorEntryId: null,
       readerOpen: false,
       printOpen: false,
-      started: state.completed.length > 0,
+      started: entry.state.completed.length > 0,
+      justCompleted: null,
+      serialPhaseFocus: null,
+      saveStatus: 'saved',
+    })
+    replaceHash('')
+    recordRhythmSnapshot(get, set)
+    get().focusIsland()
+    return true
+  },
+
+  deleteBook: async (id) => {
+    const library = await repository.deleteLocalBook(id)
+    if (!library) return false
+    set({
+      books: repository.summarizeLibrary(library),
+      activeBookId: library.activeId,
+    })
+    return true
+  },
+
+  setChapterStatus: (babId, status) => {
+    get().updateOutlineChapter(babId, { status })
+  },
+
+  setChapterTargetKata: (babId, target) => {
+    if (!Number.isFinite(target) || target < 1) return
+    get().updateOutlineChapter(babId, { targetKata: Math.floor(target) })
+  },
+
+  setChapterRevisionCheck: (babId, itemId, checked) => {
+    const chapter = get().data.project.outline.find((item) => item.id === babId)
+    if (!chapter) return
+    get().updateOutlineChapter(babId, {
+      revisionChecks: { ...(chapter.revisionChecks ?? {}), [itemId]: checked },
+    })
+  },
+
+  importData: async (state) => {
+    // Impor menjadi buku baru di rak; buku yang sedang aktif tidak
+    // ditimpa oleh berkas impor.
+    await get().flushSave()
+    const { library, entry } = await repository.importLocalBook(state)
+    const current = currentStageIndex(entry.state.completed)
+    const stage = STAGES[current] ?? STAGES[STAGES.length - 1]
+    set({
+      data: entry.state,
+      books: repository.summarizeLibrary(library),
+      activeBookId: library.activeId,
+      selectedStageId: stage?.id ?? 'dermaga-premis',
+      panelOpen: false,
+      editorOpen: false,
+      editorEntryId: null,
+      readerOpen: false,
+      printOpen: false,
+      started: entry.state.completed.length > 0,
       saveStatus: 'saved',
     })
     recordRhythmSnapshot(get, set)
@@ -796,17 +908,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
     get().recordJsonExport()
   },
 
-  applySyncedData: async (state) => {
-    // Dokumen cloud menjadi proyek lokal apa adanya dan tersimpan ke
+  applySyncedData: async (state, cloudProjectId) => {
+    // Dokumen cloud menjadi buku lokal apa adanya dan tersimpan ke
     // IndexedDB, agar perangkat ini tetap bisa menulis offline.
     // Berbeda dari impor JSON: tidak mencatat ekspor dan tidak menutup
     // editor/panel yang sedang terbuka — sinkronisasi latar tidak boleh
     // merebut layar dari penulis yang sedang bekerja.
-    await repository.saveState(state)
+    const library = cloudProjectId
+      ? await repository.saveSyncedState(state, cloudProjectId)
+      : null
+    if (!cloudProjectId) await repository.saveState(state)
     const current = currentStageIndex(state.completed)
     const stage = STAGES[current] ?? STAGES[STAGES.length - 1]
     set({
       data: state,
+      ...(library
+        ? {
+            books: repository.summarizeLibrary(library),
+            activeBookId: library.activeId,
+          }
+        : {}),
       selectedStageId: get().panelOpen
         ? get().selectedStageId
         : (stage?.id ?? 'dermaga-premis'),
@@ -814,6 +935,18 @@ export const useAppStore = create<AppStore>((set, get) => ({
       saveStatus: 'saved',
     })
     recordRhythmSnapshot(get, set)
+  },
+
+  openSerialPhase: (phase) => {
+    set({ serialPhaseFocus: phase })
+    get().showStage('gerbang-terbit')
+  },
+
+  clearSerialPhaseFocus: () => set({ serialPhaseFocus: null }),
+
+  setCover: (side, dataUrl) => {
+    const covers = get().data.project.covers
+    get().updateProject({ covers: { ...covers, [side]: dataUrl } })
   },
 
   clearJustCompleted: () => set({ justCompleted: null }),

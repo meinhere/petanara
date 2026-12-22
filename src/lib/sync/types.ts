@@ -125,8 +125,14 @@ export interface SyncClient {
 /** Jembatan ke penyimpanan lokal aplikasi (store + IndexedDB). */
 export interface LocalProjectAdapter {
   getState(): ProjectState
-  /** Terapkan dokumen dari cloud ke perangkat ini (tersimpan lokal juga). */
-  applyState(state: ProjectState): Promise<void>
+  /**
+   * Terapkan dokumen dari cloud ke perangkat ini (tersimpan lokal juga).
+   * cloudProjectId menandai baris asal dokumen agar rak buku lokal
+   * menaruhnya di buku yang benar, bukan menimpa buku aktif lain.
+   */
+  applyState(state: ProjectState, cloudProjectId?: string): Promise<void>
+  /** Tempelkan buku lokal aktif ke baris cloud ini (rak buku). */
+  linkCloudProject?(cloudProjectId: string): Promise<void>
 }
 
 /** Meta sinkronisasi per perangkat: proyek cloud mana yang menempel di sini. */
@@ -137,6 +143,13 @@ export interface SyncMeta {
   /** Hash dokumen terakhir yang diketahui sama antara lokal dan cloud. */
   lastSyncedHash: string
   lastSyncedAt: string | null
+  /**
+   * Buku lokal aktif adalah buku baru yang belum punya baris cloud:
+   * dorongan pertamanya harus membuat baris baru, bukan menimpa baris
+   * buku sebelumnya dan bukan memicu dialog konflik antiduplikat.
+   * Saat flag ini hidup, projectId kosong.
+   */
+  pendingNewProject?: boolean
 }
 
 export interface SyncMetaStorage {

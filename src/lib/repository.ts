@@ -11,6 +11,7 @@ import {
   type ExportFormat,
   type ManuscriptContent,
   type OutlineChapter,
+  type ProjectData,
   type PlotBeatId,
   type PlotBeats,
   type ProjectState,
@@ -20,6 +21,15 @@ import {
   type StageId,
 } from './types'
 import { PLOT_BEATS, STAGES } from '../features/stage-wizard/stages'
+import {
+  chapterTargetKata,
+  deriveChapterStatus,
+  isChapterStatus,
+  SERIAL_REVISION_ITEMS,
+} from './serial'
+import { displayTitle, totalWordCount } from './manuscript'
+import { normalizeCovers } from './cover'
+import { newId } from './types'
 
 const DB_NAME = 'petanara'
 const DB_VERSION = 2
@@ -50,23 +60,326 @@ export async function closeRepositoryForTests(): Promise<void> {
   }
 }
 
+/**
+ * Rak buku lokal (multi-proyek). Seluruh buku tersimpan di satu kunci
+ * 'library' pada object store yang sama; kunci lama 'current' tetap
+ * ditulis sebagai cermin buku aktif agar data tidak terkunci format
+ * baru dan jalur baca lama tetap menemukan proyek terakhir.
+ */
+const LIBRARY_KEY = 'library'
+
+export interface LocalBookEntry {
+  id: string
+  /** Baris projects cloud yang menempel ke buku ini; null bila belum tersinkron. */
+  cloudProjectId: string | null
+  state: ProjectState
+}
+
+export interface LocalLibrary {
+  activeId: string
+  entries: LocalBookEntry[]
+}
+
+export interface LocalBookSummary {
+  id: string
+  title: string
+  wordCount: number
+  completedStages: number
+  updatedAt: string
+  cloudProjectId: string | null
+  active: boolean
+  /** Data URL punggung buku untuk rak 3D; null bila belum diunggah. */
+  coverSpine: string | null
+}
+
+/**
+ * Semua operasi rak diserialkan lewat satu antrean: autosave debounce
+ * yang mendarat bersamaan dengan buat/pindah buku tidak boleh menulis
+ * ke buku yang salah atau menimpa perpindahan.
+ */
+let libraryQueue: Promise<unknown> = Promise.resolve()
+function enqueueLibrary<T>(task: () => Promise<T>): Promise<T> {
+  const run = libraryQueue.then(task, task)
+  libraryQueue = run.catch(() => undefined)
+  return run
+}
+
+function summarizeEntry(entry: LocalBookEntry, activeId: string): LocalBookSummary {
+  return {
+    id: entry.id,
+    title: displayTitle(entry.state.project),
+    wordCount: totalWordCount(entry.state.project),
+    completedStages: entry.state.completed.length,
+    updatedAt: entry.state.updatedAt,
+    cloudProjectId: entry.cloudProjectId,
+    active: entry.id === activeId,
+    coverSpine: entry.state.project.covers?.spine ?? null,
+  }
+}
+
+export function summarizeLibrary(library: LocalLibrary): LocalBookSummary[] {
+  return library.entries.map((entry) => summarizeEntry(entry, library.activeId))
+}
+
+async function writeLibrary(library: LocalLibrary): Promise<void> {
+  const database = await db()
+  const active =
+    library.entries.find((entry) => entry.id === library.activeId) ??
+    library.entries[0]
+  const tx = database.transaction(STORE, 'readwrite')
+  await tx.store.put(
+    {
+      version: 1,
+      activeId: library.activeId,
+      entries: library.entries.map((entry) => ({
+        id: entry.id,
+        cloudProjectId: entry.cloudProjectId,
+        state: normalizeState(entry.state),
+      })),
+    },
+    LIBRARY_KEY,
+  )
+  // Cermin buku aktif di kunci lama: downgrade/rollback aplikasi tetap
+  // membaca buku terakhir, bukan rak kosong.
+  if (active) await tx.store.put(normalizeState(active.state), KEY)
+  await tx.done
+}
+
+/**
+ * Baca rak buku. Pengguna lama yang hanya punya kunci 'current'
+ * (proyek tunggal skema 1–3) dimigrasikan menjadi buku pertama di rak
+ * apa adanya — tidak ada isian yang dibuang atau diubah selain field
+ * serial baru yang dilengkapi deterministik.
+ */
+async function getLibraryInternal(): Promise<LocalLibrary> {
+  const database = await db()
+  const stored = (await database.get(STORE, LIBRARY_KEY)) as unknown
+  if (isRecord(stored) && Array.isArray(stored.entries) && stored.entries.length > 0) {
+    const entries: LocalBookEntry[] = []
+    for (const item of stored.entries) {
+      if (!isRecord(item)) continue
+      try {
+        entries.push({
+          id: asOptionalString(item.id) || newId(),
+          cloudProjectId:
+            typeof item.cloudProjectId === 'string' ? item.cloudProjectId : null,
+          state: migrateState(item.state),
+        })
+      } catch {
+        // Satu entri rusak tidak boleh menenggelamkan seluruh rak;
+        // entri lain tetap terbaca.
+      }
+    }
+    if (entries.length > 0) {
+      const activeId =
+        typeof stored.activeId === 'string' &&
+        entries.some((entry) => entry.id === stored.activeId)
+          ? stored.activeId
+          : entries[0]!.id
+      return { activeId, entries }
+    }
+  }
+  const legacy = (await database.get(STORE, KEY)) as unknown
+  const state = legacy ? migrateState(legacy) : createEmptyState()
+  const entry: LocalBookEntry = { id: newId(), cloudProjectId: null, state }
+  const library: LocalLibrary = { activeId: entry.id, entries: [entry] }
+  await writeLibrary(library)
+  return library
+}
+
 export async function getState(): Promise<ProjectState> {
-  const database = await db()
-  const stored = (await database.get(STORE, KEY)) as unknown
-  // Data lama (skema 1–2) dimigrasikan saat dibaca agar progress pengguna
-  // yang sudah live tidak hilang saat aplikasi diperbarui.
-  return stored ? migrateState(stored) : createEmptyState()
+  const library = await enqueueLibrary(getLibraryInternal)
+  const active =
+    library.entries.find((entry) => entry.id === library.activeId) ??
+    library.entries[0]!
+  return active.state
 }
 
-export async function saveState(state: ProjectState): Promise<void> {
-  const database = await db()
-  await database.put(STORE, normalizeState(state), KEY)
+/** Simpan ke buku aktif di rak (jalur autosave biasa). */
+async function saveStateInternal(state: ProjectState): Promise<void> {
+  const library = await getLibraryInternal()
+  const entries = library.entries.map((entry) =>
+    entry.id === library.activeId
+      ? { ...entry, state: normalizeState(state) }
+      : entry,
+  )
+  await writeLibrary({ activeId: library.activeId, entries })
 }
 
-export async function resetState(): Promise<ProjectState> {
-  const fresh = createEmptyState()
-  await saveState(fresh)
-  return fresh
+/**
+ * Buat buku baru kosong dan jadikan aktif. Buku-buku lain di rak tidak
+ * disentuh sama sekali — inilah pengganti aman "reset" lama.
+ */
+async function createLocalBookInternal(): Promise<{
+  library: LocalLibrary
+  entry: LocalBookEntry
+}> {
+  const library = await getLibraryInternal()
+  const entry: LocalBookEntry = {
+    id: newId(),
+    cloudProjectId: null,
+    state: createEmptyState(),
+  }
+  const next: LocalLibrary = {
+    activeId: entry.id,
+    entries: [...library.entries, entry],
+  }
+  await writeLibrary(next)
+  return { library: next, entry }
+}
+
+/** Impor JSON menjadi buku baru di rak, tidak menimpa buku aktif. */
+async function importLocalBookInternal(
+  state: ProjectState,
+): Promise<{ library: LocalLibrary; entry: LocalBookEntry }> {
+  const library = await getLibraryInternal()
+  const entry: LocalBookEntry = {
+    id: newId(),
+    cloudProjectId: null,
+    state: normalizeState(state),
+  }
+  const next: LocalLibrary = {
+    activeId: entry.id,
+    entries: [...library.entries, entry],
+  }
+  await writeLibrary(next)
+  return { library: next, entry }
+}
+
+async function switchLocalBookInternal(
+  id: string,
+): Promise<{ library: LocalLibrary; entry: LocalBookEntry } | null> {
+  const library = await getLibraryInternal()
+  const entry = library.entries.find((item) => item.id === id)
+  if (!entry) return null
+  const next: LocalLibrary = { activeId: id, entries: library.entries }
+  await writeLibrary(next)
+  return { library: next, entry }
+}
+
+/**
+ * Hapus buku non-aktif dari rak. Buku aktif tidak pernah bisa dihapus
+ * dari sini — berpindah dulu bila memang itu maunya.
+ */
+async function deleteLocalBookInternal(id: string): Promise<LocalLibrary | null> {
+  const library = await getLibraryInternal()
+  if (id === library.activeId) return null
+  if (!library.entries.some((entry) => entry.id === id)) return null
+  const next: LocalLibrary = {
+    activeId: library.activeId,
+    entries: library.entries.filter((entry) => entry.id !== id),
+  }
+  await writeLibrary(next)
+  return next
+}
+
+/** Tempelkan/lepas kaitan buku aktif ke baris cloud-nya. */
+async function setActiveCloudProjectIdInternal(
+  cloudProjectId: string | null,
+): Promise<void> {
+  const library = await getLibraryInternal()
+  const entries = library.entries.map((entry) =>
+    entry.id === library.activeId ? { ...entry, cloudProjectId } : entry,
+  )
+  await writeLibrary({ activeId: library.activeId, entries })
+}
+
+/**
+ * Terapkan dokumen cloud ke rak: buku yang sudah terkait baris cloud
+ * itu diperbarui dan diaktifkan; bila belum ada dan buku aktif belum
+ * terkait cloud mana pun, buku aktif mengadopsi kaitan itu (jalur
+ * masuk pertama/pilihan konflik); bila buku aktif terkait baris lain,
+ * dokumen cloud menjadi buku tersendiri — buku aktif lama tidak
+ * ditimpa.
+ */
+async function saveSyncedStateInternal(
+  state: ProjectState,
+  cloudProjectId: string,
+): Promise<LocalLibrary> {
+  const library = await getLibraryInternal()
+  const normalized = normalizeState(state)
+  const linked = library.entries.find(
+    (entry) => entry.cloudProjectId === cloudProjectId,
+  )
+  if (linked) {
+    const next: LocalLibrary = {
+      activeId: linked.id,
+      entries: library.entries.map((entry) =>
+        entry.id === linked.id ? { ...entry, state: normalized } : entry,
+      ),
+    }
+    await writeLibrary(next)
+    return next
+  }
+  const active = library.entries.find((entry) => entry.id === library.activeId)
+  if (active && active.cloudProjectId === null) {
+    const next: LocalLibrary = {
+      activeId: active.id,
+      entries: library.entries.map((entry) =>
+        entry.id === active.id
+          ? { ...entry, cloudProjectId, state: normalized }
+          : entry,
+      ),
+    }
+    await writeLibrary(next)
+    return next
+  }
+  const entry: LocalBookEntry = {
+    id: newId(),
+    cloudProjectId,
+    state: normalized,
+  }
+  const next: LocalLibrary = {
+    activeId: entry.id,
+    entries: [...library.entries, entry],
+  }
+  await writeLibrary(next)
+  return next
+}
+
+
+export function getLibrary(): Promise<LocalLibrary> {
+  return enqueueLibrary(getLibraryInternal)
+}
+
+export function saveState(state: ProjectState): Promise<void> {
+  return enqueueLibrary(() => saveStateInternal(state))
+}
+
+export function createLocalBook(): Promise<{
+  library: LocalLibrary
+  entry: LocalBookEntry
+}> {
+  return enqueueLibrary(createLocalBookInternal)
+}
+
+export function importLocalBook(
+  state: ProjectState,
+): Promise<{ library: LocalLibrary; entry: LocalBookEntry }> {
+  return enqueueLibrary(() => importLocalBookInternal(state))
+}
+
+export function switchLocalBook(
+  id: string,
+): Promise<{ library: LocalLibrary; entry: LocalBookEntry } | null> {
+  return enqueueLibrary(() => switchLocalBookInternal(id))
+}
+
+export function deleteLocalBook(id: string): Promise<LocalLibrary | null> {
+  return enqueueLibrary(() => deleteLocalBookInternal(id))
+}
+
+export function setActiveCloudProjectId(
+  cloudProjectId: string | null,
+): Promise<void> {
+  return enqueueLibrary(() => setActiveCloudProjectIdInternal(cloudProjectId))
+}
+
+export function saveSyncedState(
+  state: ProjectState,
+  cloudProjectId: string,
+): Promise<LocalLibrary> {
+  return enqueueLibrary(() => saveSyncedStateInternal(state, cloudProjectId))
 }
 
 export function exportProject(state: ProjectState): string {
@@ -168,6 +481,17 @@ function validatePlotBeats(value: unknown): PlotBeats {
   return beats
 }
 
+function validateSerialRevisionChecks(
+  value: unknown,
+): Record<string, boolean> | undefined {
+  if (!isRecord(value)) return undefined
+  const checks: Record<string, boolean> = {}
+  for (const item of SERIAL_REVISION_ITEMS) {
+    if (value[item.id] === true) checks[item.id] = true
+  }
+  return checks
+}
+
 function validateOutline(value: unknown): OutlineChapter[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) {
@@ -182,6 +506,14 @@ function validateOutline(value: unknown): OutlineChapter[] {
       judul: asOptionalString(item.judul),
       isi: asOptionalString(item.isi),
       content: validateContent(item.content),
+      status: isChapterStatus(item.status) ? item.status : undefined,
+      targetKata:
+        typeof item.targetKata === 'number' &&
+        Number.isFinite(item.targetKata) &&
+        item.targetKata > 0
+          ? Math.floor(item.targetKata)
+          : undefined,
+      revisionChecks: validateSerialRevisionChecks(item.revisionChecks),
     }
   })
 }
@@ -298,7 +630,13 @@ function validateState(value: unknown): ProjectState {
   if (!isRecord(value)) {
     throw new Error('Struktur file tidak dikenali sebagai proyek PetaNara.')
   }
-  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3) {
+  if (
+    value.schemaVersion !== 1 &&
+    value.schemaVersion !== 2 &&
+    value.schemaVersion !== 3 &&
+    value.schemaVersion !== 4 &&
+    value.schemaVersion !== 5
+  ) {
     throw new Error('Versi skema file tidak didukung. Ekspor ulang dari PetaNara versi ini.')
   }
   if (!isRecord(value.project)) {
@@ -333,7 +671,7 @@ function validateState(value: unknown): ProjectState {
     typeof project.projectTitle === 'string' ? project.projectTitle : judulLama
 
   return normalizeState({
-    schemaVersion: 3,
+    schemaVersion: 5,
     project: {
       judul: judulLama,
       projectTitle,
@@ -352,6 +690,7 @@ function validateState(value: unknown): ProjectState {
       },
       revision: validateRevision(project.revision),
       exports: validateExports(project.exports),
+      covers: normalizeCovers(project.covers),
     },
     completed,
     celebrationSeen: value.celebrationSeen === true,
@@ -375,6 +714,16 @@ function normalizeScenes(scenes: SceneCard[], outline: OutlineChapter[]): SceneC
   })
 }
 
+/** Isi field serial bab yang belum ada (migrasi skema ≤3) secara deterministik. */
+function normalizeOutline(project: ProjectData): OutlineChapter[] {
+  return project.outline.map((chapter) => ({
+    ...chapter,
+    status: deriveChapterStatus(project, chapter),
+    targetKata: chapterTargetKata(chapter),
+    revisionChecks: { ...(chapter.revisionChecks ?? {}) },
+  }))
+}
+
 function normalizeState(state: ProjectState): ProjectState {
   const lokasi = [...state.project.lokasi]
   while (lokasi.length < 3) lokasi.push('')
@@ -395,14 +744,14 @@ function normalizeState(state: ProjectState): ProjectState {
     : (state.project.judul ?? '')
   const completed = [...new Set(state.completed)]
   return {
-    schemaVersion: 3,
+    schemaVersion: 5,
     project: {
       ...state.project,
       judul: title,
       projectTitle: title,
       lokasi,
       plotBeats,
-      outline: state.project.outline,
+      outline: normalizeOutline(state.project),
       scenes: normalizeScenes(state.project.scenes, state.project.outline),
       manuscript: {
         targetBab1Kata:

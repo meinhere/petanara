@@ -9,7 +9,18 @@ import { attachTimeUniform, useTimeShader } from './ambient/motion'
 import { STAGES, stageState } from '../stage-wizard/stages'
 import { labelPriority, resolveLabelLayout, type LabelRectInput } from './labelLayout'
 import { useAppStore, useMotionEnabled } from '../../lib/store'
-import type { StageId } from '../../lib/types'
+import {
+  CHAPTER_STATUSES,
+  type ChapterStatus,
+  type StageId,
+} from '../../lib/types'
+import {
+  serialModeActive,
+  serialPhasePosition,
+  serialSummary,
+  SERIAL_PHASE_COLORS,
+  SERIAL_RING_RADIUS,
+} from '../../lib/serial'
 import {
   buildTerrainGeometry,
   heightAt,
@@ -562,6 +573,144 @@ function PathSegments() {
   )
 }
 
+
+/**
+ * Lapisan serial pascaterbit di pulau yang sama: lingkaran rutinitas
+ * menyala mengelilingi pulau dengan empat penanda fase
+ * Scene → Draft → Revisi → Terbit. Rutinitas harian adalah lingkaran,
+ * bukan perjalanan sekali jalan, jadi tidak ada pulau kedua — fase bab
+ * berikutnya berdenyut, klik penanda membuka panel serial terfokus.
+ */
+function SerialRing() {
+  const completed = useAppStore((state) => state.data.completed)
+  const project = useAppStore((state) => state.data.project)
+  const openSerialPhase = useAppStore((state) => state.openSerialPhase)
+  const motionEnabled = useMotionEnabled()
+  const markers = useRef<(THREE.Group | null)[]>([])
+  const pulse = useRef<THREE.Mesh>(null)
+
+  const active = serialModeActive(completed.length)
+  const nextStatus = useMemo(
+    () => serialSummary(project).next?.status ?? null,
+    [project],
+  )
+
+  const ringPoints = useMemo(() => {
+    const points: THREE.Vector3[] = []
+    for (let i = 0; i <= 96; i += 1) {
+      const angle = (i / 96) * Math.PI * 2
+      points.push(
+        new THREE.Vector3(
+          Math.cos(angle) * SERIAL_RING_RADIUS,
+          1.15,
+          Math.sin(angle) * SERIAL_RING_RADIUS,
+        ),
+      )
+    }
+    return points
+  }, [])
+
+  useFrame(({ clock }) => {
+    if (!active) return
+    const t = clock.elapsedTime
+    CHAPTER_STATUSES.forEach((phase, index) => {
+      const marker = markers.current[index]
+      if (!marker) return
+      const isNext = phase === nextStatus
+      const scale =
+        isNext && motionEnabled ? 1.25 + Math.sin(t * 2.4) * 0.12 : isNext ? 1.25 : 1
+      marker.scale.setScalar(scale)
+      if (motionEnabled) {
+        const [x, y, z] = serialPhasePosition(phase)
+        marker.position.set(x, y + Math.sin(t * 1.3 + index * 1.7) * 0.16, z)
+      }
+    })
+    if (pulse.current && motionEnabled) {
+      // Denyut cahaya menyusuri lingkaran rutinitas.
+      const angle = t * 0.35
+      pulse.current.position.set(
+        Math.cos(angle) * SERIAL_RING_RADIUS,
+        1.15,
+        Math.sin(angle) * SERIAL_RING_RADIUS,
+      )
+      pulse.current.scale.setScalar(1 + Math.sin(t * 4) * 0.18)
+    }
+  })
+
+  if (!active) return null
+
+  return (
+    <group>
+      <Line
+        points={ringPoints}
+        color="#e3b34c"
+        lineWidth={3}
+        dashed
+        dashSize={1.1}
+        gapSize={0.7}
+        transparent
+        opacity={0.9}
+      />
+      {motionEnabled && (
+        <mesh ref={pulse}>
+          <sphereGeometry args={[0.3, 10, 8]} />
+          <meshStandardMaterial color="#fff3c4" emissive="#e3b34c" emissiveIntensity={2} />
+        </mesh>
+      )}
+      {CHAPTER_STATUSES.map((phase, index) => {
+        const [x, y, z] = serialPhasePosition(phase)
+        const isNext = phase === nextStatus
+        return (
+          <group
+            key={phase}
+            ref={(node) => {
+              markers.current[index] = node
+            }}
+            position={[x, y, z]}
+            onClick={(event: ThreeEvent<MouseEvent>) => {
+              event.stopPropagation()
+              openSerialPhase(phase)
+            }}
+          >
+            <mesh position-y={-0.85}>
+              <cylinderGeometry args={[0.16, 0.24, 1.7, 6]} />
+              <meshStandardMaterial color="#7a5a3d" flatShading roughness={1} />
+            </mesh>
+            <mesh rotation-x={-Math.PI / 2} position-y={-0.1}>
+              <torusGeometry args={[0.85, 0.1, 8, 28]} />
+              <meshStandardMaterial
+                color={SERIAL_PHASE_COLORS[phase]}
+                emissive={SERIAL_PHASE_COLORS[phase]}
+                emissiveIntensity={isNext ? 0.75 : 0.25}
+                flatShading
+              />
+            </mesh>
+            <mesh position-y={0.55}>
+              <octahedronGeometry args={[0.52, 0]} />
+              <meshStandardMaterial
+                color={SERIAL_PHASE_COLORS[phase]}
+                emissive={SERIAL_PHASE_COLORS[phase]}
+                emissiveIntensity={isNext ? 0.9 : 0.35}
+                flatShading
+                roughness={0.35}
+              />
+            </mesh>
+            {/* Bidang klik besar agar mudah disentuh di HP. */}
+            <mesh position-y={0.3} visible={false}>
+              <sphereGeometry args={[1.7, 8, 8]} />
+              <meshBasicMaterial />
+            </mesh>
+          </group>
+        )
+      })}
+    </group>
+  )
+}
+
+export type SerialLabelRefs = {
+  current: Map<ChapterStatus, HTMLButtonElement>
+}
+
 interface CameraAnim {
   active: boolean
   t: number
@@ -678,7 +827,7 @@ export interface LabelRefs {
  * penting disembunyikan pada frame itu (declutter prioritas). Hasilnya tidak
  * pernah ada dua label terlihat yang saling menimpa di sudut kamera mana pun.
  */
-function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
+function LabelProjector({ labelRefs, serialLabelRefs }: { labelRefs: LabelRefs; serialLabelRefs?: SerialLabelRefs }) {
   const vector = useMemo(() => new THREE.Vector3(), [])
   useFrame(({ camera, size }) => {
     // Kartu pembuka dan strip chip menempati area bawah; label dijepit ke
@@ -738,6 +887,36 @@ function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
         priority: labelPriority(stageState(data.completed, stage.id), selectedStageId === stage.id),
       })
     }
+    // Label fase serial diproyeksikan sesudah label tahap; posisinya
+    // tetap di lingkaran rutinitas dan tidak ikut declutter tahap.
+    if (serialLabelRefs) {
+      for (const phase of CHAPTER_STATUSES) {
+        const el = serialLabelRefs.current.get(phase)
+        if (!el) continue
+        const [x, y, z] = serialPhasePosition(phase)
+        vector.set(x, y + 1.9, z).project(camera)
+        if (vector.z > 1) {
+          el.style.opacity = '0'
+          el.style.pointerEvents = 'none'
+          continue
+        }
+        const w = el.offsetWidth
+        const h = el.offsetHeight
+        const px = THREE.MathUtils.clamp(
+          (vector.x * 0.5 + 0.5) * size.width - w / 2,
+          8,
+          Math.max(8, size.width - w - 8),
+        )
+        const py = THREE.MathUtils.clamp(
+          (-vector.y * 0.5 + 0.5) * size.height - h,
+          8,
+          Math.max(8, size.height - h - 8),
+        )
+        el.style.opacity = '1'
+        el.style.pointerEvents = 'auto'
+        el.style.transform = `translate(${px}px, ${py}px)`
+      }
+    }
     const placed = resolveLabelLayout(inputs)
     const byId = new Map(placed.map((rect) => [rect.id, rect]))
     for (const input of inputs) {
@@ -753,7 +932,7 @@ function LabelProjector({ labelRefs }: { labelRefs: LabelRefs }) {
   return null
 }
 
-export default function IslandScene({ labelRefs }: { labelRefs: LabelRefs }) {
+export default function IslandScene({ labelRefs, serialLabelRefs }: { labelRefs: LabelRefs; serialLabelRefs?: SerialLabelRefs }) {
   const theme = useAppStore((state) => state.theme)
   const night = theme === 'night'
   return (
@@ -770,11 +949,12 @@ export default function IslandScene({ labelRefs }: { labelRefs: LabelRefs }) {
         <Landmark key={stage.id} id={stage.id} />
       ))}
       <PathSegments />
+      <SerialRing />
       {STAGES.map((stage) => (
         <StageNodeMarker key={stage.id} id={stage.id} />
       ))}
       <CameraRig />
-      <LabelProjector labelRefs={labelRefs} />
+      <LabelProjector labelRefs={labelRefs} serialLabelRefs={serialLabelRefs} />
     </>
   )
 }

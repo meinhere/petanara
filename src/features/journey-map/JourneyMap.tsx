@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
-import IslandScene, { type LabelRefs } from './IslandScene'
+import IslandScene, { type LabelRefs, type SerialLabelRefs } from './IslandScene'
 import { ISLAND_CAMERA } from './terrain'
 import { STAGES, stageState, type Stage } from '../stage-wizard/stages'
 import { useAppStore } from '../../lib/store'
 import { useMediaQuery } from '../../lib/useMediaQuery'
-import type { StageState } from '../../lib/types'
+import {
+  CHAPTER_STATUSES,
+  CHAPTER_STATUS_LABELS,
+  type StageState,
+} from '../../lib/types'
+import {
+  nextChapterLabel,
+  serialModeActive,
+  serialPhaseCounts,
+  serialSummary,
+} from '../../lib/serial'
 import { LockIcon, CheckIcon, SparkIcon } from '../../components/icons'
 
 /** Menulis statistik render terakhir ke window untuk pemeriksaan performa. */
@@ -92,6 +102,13 @@ export default function JourneyMap() {
   // Pin ringkas: otomatis di layar sempit, atau dipaksa lewat pengaturan.
   const compact = compactLabels === 'on' || (compactLabels === 'auto' && narrow)
   const labelRefs: LabelRefs = useRef(new Map())
+  const serialLabelRefs: SerialLabelRefs = useRef(new Map())
+  const project = useAppStore((state) => state.data.project)
+  const openSerialPhase = useAppStore((state) => state.openSerialPhase)
+  const serialActive = serialModeActive(completed.length)
+  const phaseCounts = serialPhaseCounts(project)
+  const nextLabel = nextChapterLabel(project)
+  const nextStatus = serialSummary(project).next?.status ?? null
   const [frameloop, setFrameloop] = useState<'always' | 'never'>('always')
 
   useEffect(() => {
@@ -114,7 +131,7 @@ export default function JourneyMap() {
           focusIsland()
         }}
       >
-        <IslandScene labelRefs={labelRefs} />
+        <IslandScene labelRefs={labelRefs} serialLabelRefs={serialLabelRefs} />
         <PerfProbe />
       </Canvas>
 
@@ -158,6 +175,30 @@ export default function JourneyMap() {
           )
         })}
       </div>
+
+      {serialActive && (
+        <div className="label-layer serial-label-layer" aria-label="Fase serial pascaterbit">
+          {CHAPTER_STATUSES.map((phase) => (
+            <button
+              key={phase}
+              type="button"
+              ref={(el) => {
+                if (el) serialLabelRefs.current.set(phase, el)
+                else serialLabelRefs.current.delete(phase)
+              }}
+              className={`serial-map-label serial-map-label-${phase}${phase === nextStatus ? ' serial-map-label-next' : ''}`}
+              aria-label={`Fase ${CHAPTER_STATUS_LABELS[phase]}, ${phaseCounts[phase]} bab${phase === nextStatus && nextLabel ? `, berikutnya ${nextLabel}` : ''}`}
+              onClick={() => openSerialPhase(phase)}
+            >
+              <span className="map-label-name">{CHAPTER_STATUS_LABELS[phase]}</span>
+              <span className="map-label-state">
+                {phaseCounts[phase]} bab
+                {phase === nextStatus && nextLabel ? ` · ${nextLabel}` : ''}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <button type="button" className="btn btn-secondary map-home" onClick={focusIsland}>
         Lihat seluruh pulau

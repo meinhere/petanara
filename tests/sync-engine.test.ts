@@ -544,3 +544,91 @@ describe('mesin sinkronisasi V2.0', () => {
     expect(isEmptyProject(state)).toBe(false)
   })
 })
+
+describe('buku baru di rak saat sudah masuk (multi-proyek)', () => {
+  it('buku baru menjadi baris cloud baru, buku lama tidak tertimpa', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(client.projects).toHaveLength(1)
+    const firstRow = client.projects[0]!
+
+    // Pengguna membuat buku baru di rak: kaitan dilepas, lalu menulis.
+    expect(await engine.prepareLocalSwitch()).toBe(true)
+    local.state = makeState('Buku Kedua', 100, 1)
+    engine.detachForNewProject()
+    engine.notifyLocalChange()
+    await settle()
+
+    expect(client.projects).toHaveLength(2)
+    const firstAfter = client.projects.find((row) => row.id === firstRow.id)!
+    expect(firstAfter.document.project.projectTitle).toBe('Buku Pertama')
+    expect(firstAfter.version).toBe(firstRow.version)
+    const secondRow = client.projects.find((row) => row.id !== firstRow.id)!
+    expect(secondRow.document.project.projectTitle).toBe('Buku Kedua')
+    expect(engine.getSnapshot().activeProjectId).toBe(secondRow.id)
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+  })
+
+  it('buku baru yang masih kosong tidak membuat baris cloud', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    local.state = createEmptyState()
+    engine.detachForNewProject()
+    engine.notifyLocalChange()
+    await settle()
+    expect(client.projects).toHaveLength(1)
+    expect(engine.getSnapshot().pendingPush).toBe(false)
+  })
+
+  it('berpindah kembali ke buku lama menempelkan kaitan cloud-nya', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    const firstRow = client.projects[0]!
+
+    local.state = makeState('Buku Kedua', 100, 1)
+    engine.detachForNewProject()
+    engine.notifyLocalChange()
+    await settle()
+    expect(client.projects).toHaveLength(2)
+
+    // Kembali ke buku pertama di rak lokal.
+    local.state = structuredClone(firstRow.document)
+    await engine.attachLocalProject(firstRow.id)
+    await settle()
+    expect(engine.getSnapshot().activeProjectId).toBe(firstRow.id)
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+
+    // Tulisan berikutnya mendorong ke baris buku pertama, bukan kedua.
+    const versionBefore = client.projects.find((row) => row.id === firstRow.id)!.version
+    local.state = makeState('Buku Pertama', 1100, 8)
+    engine.notifyLocalChange()
+    await settle()
+    const firstAfter = client.projects.find((row) => row.id === firstRow.id)!
+    expect(firstAfter.version).toBeGreaterThan(versionBefore)
+    const secondRow = client.projects.find((row) => row.id !== firstRow.id)!
+    expect(secondRow.document.project.projectTitle).toBe('Buku Kedua')
+  })
+
+  it('buku lokal lama belum tersinkron diunggah sebagai baris baru saat ditempel', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    local.state = makeState('Buku Rak Lama', 200, 2)
+    await engine.attachLocalProject(null)
+    await settle()
+    expect(client.projects).toHaveLength(2)
+    expect(
+      client.projects.some(
+        (row) => row.document.project.projectTitle === 'Buku Rak Lama',
+      ),
+    ).toBe(true)
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+  })
+})

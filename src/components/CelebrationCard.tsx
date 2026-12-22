@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useAppStore, useMotionEnabled } from '../lib/store'
 import { CloseIcon, DownloadIcon } from './icons'
+import { createNewBook } from '../lib/sync'
 
 const PARTICLES = [
   { left: '6%', delay: '0s', size: 8 },
@@ -21,9 +22,7 @@ export default function CelebrationCard() {
   const dismissCelebration = useAppStore((state) => state.dismissCelebration)
   const showStage = useAppStore((state) => state.showStage)
   const openReader = useAppStore((state) => state.openReader)
-  const resetDemo = useAppStore((state) => state.resetDemo)
   const motionEnabled = useMotionEnabled()
-  const [confirmReset, setConfirmReset] = useState(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -40,9 +39,10 @@ export default function CelebrationCard() {
     openReader()
   }
 
-  const handleReset = async () => {
-    setConfirmReset(false)
-    await resetDemo()
+  const handleNewBook = async () => {
+    // Buku baru lahir di rak; buku yang baru tuntas ini tetap utuh.
+    dismissCelebration()
+    await createNewBook()
   }
 
   return (
@@ -84,31 +84,21 @@ export default function CelebrationCard() {
           Dari premis sampai gerbang terbit, jalurmu menyala penuh. Unduh naskahmu,
           baca seperti pembaca pertamamu, atau mulai perjalanan baru.
         </p>
-        {confirmReset ? (
-          <div className="celebration-confirm">
-            <p>Hapus semua progress dan mulai proyek baru?</p>
-            <div className="opening-actions">
-              <button type="button" className="btn btn-danger" onClick={() => void handleReset()}>
-                Ya, reset
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(false)}>
-                Batal
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="celebration-actions">
-            <button type="button" className="btn btn-primary" onClick={handleDownload}>
-              <DownloadIcon /> Unduh naskah
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={handleRead}>
-              Lihat halaman baca
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(true)}>
-              Mulai proyek baru
-            </button>
-          </div>
-        )}
+        <div className="celebration-actions">
+          <button type="button" className="btn btn-primary" onClick={handleDownload}>
+            <DownloadIcon /> Unduh naskah
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={handleRead}>
+            Lihat halaman baca
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => void handleNewBook()}>
+            Mulai buku baru
+          </button>
+        </div>
+        <p className="celebration-note">
+          Buku ini tetap tersimpan di rak bukumu. Mode serial di Gerbang
+          Terbit memandu bab-bab berikutnya sampai terbit.
+        </p>
       </section>
     </div>
   )

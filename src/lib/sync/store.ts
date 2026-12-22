@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { useAppStore } from '../store'
+import * as repository from '../repository'
+import type { ProjectState } from '../types'
 import { SyncEngine } from './engine'
 import { createSupabaseSyncClient, readSupabaseEnv } from './supabaseClient'
 import type { ConflictChoice, SignUpResult, SyncSnapshot } from './types'
@@ -76,7 +78,12 @@ function ensureEngine(): Promise<SyncEngine> {
         client,
         local: {
           getState: () => useAppStore.getState().data,
-          applyState: (state) => useAppStore.getState().applySyncedData(state),
+          applyState: (state, cloudProjectId) =>
+            useAppStore.getState().applySyncedData(state, cloudProjectId),
+          linkCloudProject: async (cloudProjectId) => {
+            await repository.setActiveCloudProjectId(cloudProjectId)
+            await useAppStore.getState().refreshBooks()
+          },
         },
       })
       engine.subscribe(() => {
@@ -128,4 +135,52 @@ export function setSyncEngineForTests(testEngine: SyncEngine | null) {
     })
     useSyncStore.setState(testEngine.getSnapshot())
   }
+}
+
+/**
+ * Orkestrasi rak buku + sinkronisasi. Urutannya yang menjaga data:
+ * dorong buku aktif dulu, baru ganti buku lokal, lalu tempelkan
+ * kaitan cloud buku tujuan. Tanpa akun/env, semuanya langsung jalan
+ * lokal seperti V1.
+ */
+export async function createNewBook(): Promise<boolean> {
+  if (useSyncStore.getState().status !== 'disabled') {
+    const ready = await ensureEngine()
+    if (!(await ready.prepareLocalSwitch())) return false
+    await useAppStore.getState().createBook()
+    ready.detachForNewProject()
+    return true
+  }
+  await useAppStore.getState().createBook()
+  return true
+}
+
+export async function switchLocalBook(id: string): Promise<boolean> {
+  const book = useAppStore.getState().books.find((item) => item.id === id)
+  if (!book) return false
+  if (book.active) return true
+  if (useSyncStore.getState().status !== 'disabled') {
+    const ready = await ensureEngine()
+    if (!(await ready.prepareLocalSwitch())) return false
+    const switched = await useAppStore.getState().switchBook(id)
+    if (!switched) return false
+    await ready.attachLocalProject(book.cloudProjectId)
+    return true
+  }
+  return useAppStore.getState().switchBook(id)
+}
+
+/** Impor JSON sebagai buku baru di rak, dengan kaitan cloud dilepas. */
+export async function importBook(state: ProjectState): Promise<boolean> {
+  if (useSyncStore.getState().status !== 'disabled') {
+    const ready = await ensureEngine()
+    if (!(await ready.prepareLocalSwitch())) return false
+    await useAppStore.getState().importData(state)
+    ready.detachForNewProject()
+    // Buku impor yang berisi langsung antre sebagai baris cloud baru.
+    ready.notifyLocalChange()
+    return true
+  }
+  await useAppStore.getState().importData(state)
+  return true
 }

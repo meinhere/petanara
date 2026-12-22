@@ -46,6 +46,7 @@ export function localStorageMeta(): SyncMetaStorage {
           version: parsed.version,
           lastSyncedHash: parsed.lastSyncedHash,
           lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
+          pendingNewProject: parsed.pendingNewProject === true,
         }
       } catch {
         return null
@@ -298,7 +299,11 @@ export class SyncEngine {
     const { user, pendingChoice } = this.snapshot
     if (!this.client || !user || pendingChoice) return
     const hash = documentHash(this.local.getState())
-    if (this.meta && hash === this.meta.lastSyncedHash) {
+    if (this.meta?.pendingNewProject && isEmptyProject(this.local.getState())) {
+      if (this.snapshot.pendingPush) this.emit({ pendingPush: false })
+      return
+    }
+    if (this.meta && !this.meta.pendingNewProject && hash === this.meta.lastSyncedHash) {
       if (this.snapshot.pendingPush) this.emit({ pendingPush: false })
       return
     }
@@ -348,6 +353,9 @@ export class SyncEngine {
   }
 
   private markSynced(row: CloudProject, hash: string) {
+    // Rak buku lokal menempelkan buku aktif ke baris ini agar
+    // berpindah buku nanti tahu kaitan cloud masing-masing.
+    void this.local.linkCloudProject?.(row.id).catch(() => undefined)
     this.setMeta({
       userId: row.ownerId,
       projectId: row.id,
@@ -371,7 +379,7 @@ export class SyncEngine {
       lastSyncedHash: hash,
       lastSyncedAt: this.now().toISOString(),
     }
-    await this.local.applyState(row.document)
+    await this.local.applyState(row.document, row.id)
     this.setMeta(this.meta)
     this.emit({ status: 'synced', pendingPush: false, errorMessage: null })
   }
@@ -394,6 +402,19 @@ export class SyncEngine {
       const metaRow = meta
         ? this.cloudCache.find((row) => row.id === meta.projectId)
         : undefined
+
+      if (meta?.pendingNewProject) {
+        // Buku baru yang dibuat saat sudah masuk: ia bukan versi lain
+        // dari buku cloud mana pun. Kosong = diam; berisi = baris baru.
+        this.meta = meta
+        this.emit({ activeProjectId: null, lastSyncedAt: meta.lastSyncedAt })
+        if (isEmptyProject(localState)) {
+          this.emit({ status: 'synced', pendingPush: false })
+          return
+        }
+        await this.createNewProjectFromLocal(user, localState)
+        return
+      }
 
       if (meta && metaRow) {
         // Perangkat ini sudah pernah tersinkron ke proyek tersebut.
@@ -617,7 +638,11 @@ export class SyncEngine {
     if (!this.client || !user || this.snapshot.pendingChoice) return
     const localState = this.local.getState()
     const localHash = documentHash(localState)
-    if (this.meta && localHash === this.meta.lastSyncedHash) {
+    if (
+      this.meta &&
+      !this.meta.pendingNewProject &&
+      localHash === this.meta.lastSyncedHash
+    ) {
       this.emit({ pendingPush: false, status: 'synced' })
       return
     }
@@ -627,9 +652,14 @@ export class SyncEngine {
     }
     this.emit({ status: 'syncing', pendingPush: true, errorMessage: null })
     try {
-      if (!this.meta) {
+      if (!this.meta || this.meta.pendingNewProject) {
         if (isEmptyProject(localState)) {
           this.emit({ pendingPush: false, status: 'synced' })
+          return
+        }
+        if (this.meta?.pendingNewProject) {
+          // Buku baru yang disengaja: baris cloud baru, buku lama utuh.
+          await this.createNewProjectFromLocal(user, localState)
           return
         }
         // Unggahan pertama dari perangkat ini: pengaman yang sama
@@ -743,6 +773,147 @@ export class SyncEngine {
         pendingPush: true,
       })
     }
+  }
+
+  /**
+   * Membuat baris cloud baru untuk buku lokal aktif yang memang buku
+   * baru. Antiduplikat tetap dijaga: daftar ulang dulu, dan dokumen
+   * yang identik persis dengan baris yang sudah ada diadopsi, bukan
+   * diduplikat. Bedanya dengan createInitialProject: baris lain yang
+   * berbeda tidak memicu dialog konflik — buku ini memang terpisah.
+   */
+  private async createNewProjectFromLocal(
+    user: SyncUser,
+    localState: ProjectState,
+  ): Promise<void> {
+    if (!this.client) return
+    const localHash = documentHash(localState)
+    this.cloudCache = await this.client.listProjects(user.id)
+    this.refreshSummaries()
+    const identical = this.cloudCache.find((row) =>
+      documentsEqual(localState, row.document),
+    )
+    if (identical) {
+      this.markSynced(identical, localHash)
+      return
+    }
+    const row = await this.client.createProject(
+      user.id,
+      projectTitle(localState),
+      localState,
+    )
+    this.cloudCache = [...this.cloudCache, row]
+    this.refreshSummaries()
+    this.markSynced(row, localHash)
+  }
+
+  /**
+   * Siapkan berpindah/membuat buku lokal: dorong perubahan buku yang
+   * sedang aktif dulu. Mengembalikan false bila perubahan belum bisa
+   * terdorong (mis. offline) — pemanggil membatalkan perpindahan agar
+   * tidak ada tulisan yang tertinggal tanpa kaitan cloud-nya.
+   */
+  async prepareLocalSwitch(): Promise<boolean> {
+    if (!this.client || !this.snapshot.user) return true
+    if (this.snapshot.pendingChoice) {
+      this.emit({
+        notice: 'Selesaikan dulu pilihan versi yang sedang menunggu, baru berpindah buku.',
+      })
+      return false
+    }
+    if (this.snapshot.pendingPush) {
+      await this.flushPush()
+      if (this.snapshot.pendingPush) {
+        this.emit({
+          notice:
+            'Perubahan buku ini belum tersinkron, jadi buku belum bisa diganti. Periksa koneksimu lalu coba lagi.',
+        })
+        return false
+      }
+    }
+    return true
+  }
+
+  /**
+   * Lepas kaitan cloud sesudah buku baru dibuat/diimpor di rak lokal:
+   * dorongan pertama buku ini membuat baris baru, tidak menimpa buku
+   * sebelumnya. Tanpa pengguna masuk, ini tidak melakukan apa-apa dan
+   * rekonsiliasi masuk berikutnya yang memutuskan.
+   */
+  detachForNewProject() {
+    const user = this.snapshot.user
+    if (!this.client || !user) return
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    this.setMeta({
+      userId: user.id,
+      projectId: '',
+      version: 0,
+      lastSyncedHash: '',
+      lastSyncedAt: this.snapshot.lastSyncedAt,
+      pendingNewProject: true,
+    })
+    this.emit({ status: 'synced', pendingPush: false, errorMessage: null })
+  }
+
+  /**
+   * Tempelkan kembali kaitan cloud sesudah berpindah ke buku lokal
+   * lain. Buku tanpa kaitan diperlakukan sebagai buku baru; buku
+   * terkait dibandingkan dengan baris cloud-nya — sama berarti
+   * tersinkron, berbeda berarti pilihan pengguna, tidak pernah
+   * penimpaan diam-diam.
+   */
+  async attachLocalProject(cloudProjectId: string | null): Promise<void> {
+    const user = this.snapshot.user
+    if (!this.client || !user) return
+    if (!cloudProjectId) {
+      this.detachForNewProject()
+      // Buku lama yang belum pernah tersinkron dan sudah berisi:
+      // dorong sebagai baris baru sekarang juga.
+      if (!isEmptyProject(this.local.getState())) {
+        this.emit({ pendingPush: true, status: 'syncing' })
+        this.schedulePush()
+      }
+      return
+    }
+    await this.enqueue(async () => {
+      if (!this.client) return
+      try {
+        this.emit({ status: 'syncing', errorMessage: null })
+        this.cloudCache = await this.client.listProjects(user.id)
+        this.refreshSummaries()
+        const row = this.cloudCache.find((item) => item.id === cloudProjectId)
+        const localState = this.local.getState()
+        if (!row) {
+          // Baris cloud-nya sudah terhapus: buku ini menjadi buku baru
+          // yang akan diunggah ulang, bukan hilang.
+          this.detachForNewProject()
+          if (!isEmptyProject(localState)) {
+            this.emit({ pendingPush: true })
+            await this.pushNow()
+          }
+          return
+        }
+        if (documentsEqual(localState, row.document)) {
+          this.markSynced(row, documentHash(localState))
+          return
+        }
+        this.meta = {
+          userId: user.id,
+          projectId: row.id,
+          version: row.version,
+          lastSyncedHash: documentHash(row.document),
+          lastSyncedAt: this.snapshot.lastSyncedAt,
+        }
+        this.emit({ activeProjectId: row.id })
+        this.raiseChoice(localState, row)
+      } catch (error) {
+        this.emit({
+          status: this.isOnline() && !isNetworkError(error) ? 'error' : 'offline',
+          errorMessage: friendlyError(error),
+          pendingPush: true,
+        })
+      }
+    })
   }
 
   /** Berpindah ke proyek cloud lain dari daftar sederhana di panel akun. */

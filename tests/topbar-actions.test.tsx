@@ -24,7 +24,7 @@ describe('topbar desktop', () => {
     render(<App />)
 
     // Susunan semula: semua aksi tampil langsung di bar desktop.
-    for (const label of ['Mode 3D', 'Atlas Malam', 'Editor naskah', 'Halaman baca', 'Reset demo']) {
+    for (const label of ['Mode 3D', 'Atlas Malam', 'Editor naskah', 'Halaman baca', 'Rak buku']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     }
     expect(
@@ -43,12 +43,13 @@ describe('topbar desktop', () => {
     expect(screen.queryByRole('button', { name: 'Ekspor JSON' })).not.toBeInTheDocument()
   })
 
-  it('reset demo meminta konfirmasi inline sebelum menghapus', () => {
+  it('rak buku membuka daftar buku tanpa jalur reset yang menghapus', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Reset demo' }))
-    expect(screen.getByText('Hapus semua progress?')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Ya, reset' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Batal' }))
-    expect(screen.queryByText('Hapus semua progress?')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /reset/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Rak buku' }))
+    expect(screen.getByRole('dialog', { name: /rak bukumu/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /buku baru/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup' }))
+    expect(screen.queryByRole('dialog', { name: /rak bukumu/i })).not.toBeInTheDocument()
   })
 })

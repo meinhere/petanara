@@ -6,11 +6,12 @@ import StageList2D from '../features/journey-map/StageList2D'
 import ReadingPage from '../features/publish/ReadingPage'
 import PrintView from '../features/publish/PrintView'
 import CelebrationCard from '../components/CelebrationCard'
+import Bookshelf from '../components/Bookshelf'
 import BackupBanner from '../components/BackupBanner'
 import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import TopbarMenu from '../components/TopbarMenu'
 import { AccountMenu, AccountSection, SyncOverlays } from '../components/AccountPanel'
-import { initSync } from '../lib/sync'
+import { importBook, initSync } from '../lib/sync'
 import {
   BookIcon,
   DownloadIcon,
@@ -18,7 +19,6 @@ import {
   ListIcon,
   MapIcon,
   MoonIcon,
-  ResetIcon,
   SunIcon,
   UploadIcon,
 } from '../components/icons'
@@ -54,11 +54,9 @@ export default function App() {
   const printOpen = useAppStore((state) => state.printOpen)
   const theme = useAppStore((state) => state.theme)
   const setTheme = useAppStore((state) => state.setTheme)
-  const resetDemo = useAppStore((state) => state.resetDemo)
-  const importData = useAppStore((state) => state.importData)
   const recordJsonExport = useAppStore((state) => state.recordJsonExport)
   const fileInput = useRef<HTMLInputElement>(null)
-  const [confirmReset, setConfirmReset] = useState(false)
+  const [bookshelfOpen, setBookshelfOpen] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -126,7 +124,8 @@ export default function App() {
     setImportError(null)
     try {
       const text = await file.text()
-      await importData(importProject(text))
+      // Impor menjadi buku baru di rak, bukan menimpa buku aktif.
+      await importBook(importProject(text))
     } catch (error) {
       setImportError(
         error instanceof Error
@@ -242,29 +241,16 @@ export default function App() {
             )}
           </TopbarMenu>
         )}
-        {confirmReset ? (
-          <span className="reset-confirm">
-            <span>Hapus semua progress?</span>
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={() => {
-                setConfirmReset(false)
-                void resetDemo()
-                closeMenu()
-              }}
-            >
-              Ya, reset
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(false)}>
-              Batal
-            </button>
-          </span>
-        ) : (
-          <button type="button" className={itemClass} onClick={() => setConfirmReset(true)}>
-            <ResetIcon /> Reset demo
-          </button>
-        )}
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
+            setBookshelfOpen(true)
+            closeMenu()
+          }}
+        >
+          <BookIcon /> Rak buku
+        </button>
         {inMenu ? (
           <>
             <MotionOptions />
@@ -335,9 +321,6 @@ export default function App() {
         <TopbarMenu
           label="Menu utama"
           variant="mobile"
-          onToggle={(open) => {
-            if (!open) setConfirmReset(false)
-          }}
         >
           {(close) => renderHeaderActions(true, close)}
         </TopbarMenu>
@@ -401,6 +384,7 @@ export default function App() {
 
         <StagePanel />
         {showCelebration && <CelebrationCard />}
+        <Bookshelf open={bookshelfOpen} onClose={() => setBookshelfOpen(false)} />
       </main>
       <SyncOverlays />
     </div>

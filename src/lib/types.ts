@@ -64,6 +64,31 @@ export const EMPTY_CONTENT: ManuscriptContent = { doc: null, text: '' }
  * Bab-bab editor naskah adalah bab outline ini; `content` menampung tulisan
  * langsung di bab (dipakai bila bab belum punya scene, atau sudah ditulis).
  */
+/**
+ * Status siklus serial satu bab sesudah Gerbang Terbit (8/8):
+ * scene (direncanakan) → draft (ditulis) → revisi → terbit (tayang di
+ * platform). Diubah pengguna sendiri; aplikasi tidak menebak status
+ * terbit dari isi naskah.
+ */
+export type ChapterStatus = 'scene' | 'draft' | 'revisi' | 'terbit'
+
+export const CHAPTER_STATUSES: ChapterStatus[] = [
+  'scene',
+  'draft',
+  'revisi',
+  'terbit',
+]
+
+export const CHAPTER_STATUS_LABELS: Record<ChapterStatus, string> = {
+  scene: 'Scene',
+  draft: 'Draft',
+  revisi: 'Revisi',
+  terbit: 'Terbit',
+}
+
+/** Target kata bawaan satu bab serial; bisa diubah per bab. */
+export const DEFAULT_CHAPTER_TARGET_KATA = 1000
+
 export interface OutlineChapter {
   id: string
   /** Judul kerja bab. */
@@ -71,6 +96,15 @@ export interface OutlineChapter {
   /** Satu kalimat isi bab. */
   isi: string
   content: ManuscriptContent
+  /**
+   * Status siklus serial bab (skema 4). Opsional di tipe agar fixture
+   * lama tetap sah; migrasi/normalisasi selalu mengisinya.
+   */
+  status?: ChapterStatus
+  /** Target kata bab ini di mode serial (skema 4). */
+  targetKata?: number
+  /** Checklist revisi ringkas per bab, kunci = id butir serial. */
+  revisionChecks?: Record<string, boolean>
 }
 
 export interface SceneCard {
@@ -141,6 +175,29 @@ export interface ExportEvent {
   waktu: string
 }
 
+/** Sisi sampul buku yang bisa diunggah pengguna. */
+export type CoverSide = 'front' | 'back' | 'spine'
+
+export const COVER_SIDES: CoverSide[] = ['front', 'back', 'spine']
+
+export const COVER_SIDE_LABELS: Record<CoverSide, string> = {
+  front: 'Sampul depan',
+  back: 'Sampul belakang',
+  spine: 'Punggung buku',
+}
+
+/**
+ * Sampul buku sebagai data URL gambar terkompresi (skema 5).
+ * null = belum diunggah; penampil 3D memakai sampul bawaan dari judul.
+ */
+export interface BookCovers {
+  front: string | null
+  back: string | null
+  spine: string | null
+}
+
+export const EMPTY_COVERS: BookCovers = { front: null, back: null, spine: null }
+
 export interface ProjectData {
   judul: string
   /** Judul novel sementara dari tahap 8; sumber judul ekspor. */
@@ -158,10 +215,12 @@ export interface ProjectData {
   manuscript: ManuscriptData
   revision: RevisionData
   exports: ExportEvent[]
+  /** Sampul depan/belakang/punggung (skema 5). */
+  covers: BookCovers
 }
 
 export interface ProjectState {
-  schemaVersion: 3
+  schemaVersion: 5
   project: ProjectData
   completed: StageId[]
   /** Kartu perayaan 8/8 hanya ditampilkan sekali. */
@@ -198,11 +257,12 @@ export const EMPTY_PROJECT: ProjectData = {
   manuscript: { targetBab1Kata: 500 },
   revision: createEmptyRevision(),
   exports: [],
+  covers: { ...EMPTY_COVERS },
 }
 
 export function createEmptyState(): ProjectState {
   return {
-    schemaVersion: 3,
+    schemaVersion: 5,
     project: {
       ...EMPTY_PROJECT,
       lokasi: [...EMPTY_PROJECT.lokasi],
@@ -211,6 +271,7 @@ export function createEmptyState(): ProjectState {
       manuscript: { targetBab1Kata: 500 },
       revision: createEmptyRevision(),
       exports: [],
+      covers: { ...EMPTY_COVERS },
     },
     completed: [],
     celebrationSeen: false,

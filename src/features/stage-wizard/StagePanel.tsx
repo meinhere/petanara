@@ -10,6 +10,7 @@ import {
 } from './stages'
 import { useAppStore } from '../../lib/store'
 import MentorCard from '../mentor/MentorCard'
+import SerialPanel from '../serial/SerialPanel'
 import {
   StageEightFields,
   StageFiveFields,
@@ -235,7 +236,10 @@ export default function StagePanel() {
             ) : stage.id === 'cermin-revisi' ? (
               <StageSevenFields />
             ) : stage.id === 'gerbang-terbit' ? (
-              <StageEightFields />
+              <>
+                <StageEightFields />
+                <SerialPanel />
+              </>
             ) : (
               <StageSixFields />
             )}

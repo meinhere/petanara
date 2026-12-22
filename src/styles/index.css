@@ -3496,3 +3496,493 @@ textarea.input {
     line-height: 1.7;
   }
 }
+
+/* ---------- Rak buku (multi-proyek) ---------- */
+
+.bookshelf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(8, 63, 74, 0.42);
+}
+
+.bookshelf-dialog {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - var(--space-6));
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-lift);
+  padding: var(--space-5);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.bookshelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.bookshelf-head h2 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-editorial);
+  font-size: calc(1.5rem * var(--font-scale));
+}
+
+.bookshelf-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.bookshelf-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.bookshelf-cloud {
+  display: inline-flex;
+  color: var(--sea);
+}
+
+.bookshelf-cloud .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.celebration-note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+/* ---------- Mode serial pascaterbit ---------- */
+
+.serial-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.serial-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.serial-summary {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-soft);
+}
+
+.serial-summary-line {
+  margin: 0;
+  font-weight: 700;
+  font-size: var(--text-small);
+}
+
+.serial-summary-meta {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.serial-progress {
+  height: 8px;
+  border-radius: var(--radius-chip);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.serial-progress span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-chip);
+  background: var(--sea);
+  transition: width var(--motion-panel);
+}
+
+.serial-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.serial-chapter {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.serial-chapter-terbit {
+  border-color: var(--forest);
+}
+
+.serial-chapter-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.serial-chapter-toggle {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: var(--space-1) 0;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.serial-chapter-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 700;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.serial-chapter-title .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--forest);
+  flex: none;
+}
+
+.serial-chapter-meta {
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
+.serial-status-badge {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--line);
+  font-size: var(--text-label);
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+
+.serial-status-terbit {
+  color: var(--forest);
+  border-color: var(--forest);
+}
+
+.serial-status-revisi {
+  color: var(--gold-text);
+  border-color: var(--gold);
+}
+
+.serial-status-draft {
+  color: var(--sea);
+  border-color: var(--sea);
+}
+
+.serial-chapter-body {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.serial-status-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-1);
+}
+
+.serial-status-btn {
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.serial-status-btn-active {
+  background: var(--sea);
+  border-color: var(--sea);
+  color: #ffffff;
+}
+
+[data-theme="night"] .serial-status-btn-active {
+  color: #0b1d24;
+}
+
+.serial-revision {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.serial-revision legend {
+  font-size: var(--text-small);
+  font-weight: 700;
+  padding: 0 var(--space-1);
+}
+
+.serial-revision-item {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: var(--text-small);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.serial-revision-item input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+  accent-color: var(--sea);
+}
+
+/* ---------- Lapisan serial 3D di pulau ---------- */
+
+.serial-label-layer {
+  z-index: 6;
+}
+
+.serial-map-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(227, 179, 76, 0.65);
+  background: rgba(8, 63, 74, 0.9);
+  color: #f7f0de;
+  cursor: pointer;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.serial-map-label:hover {
+  background: rgba(8, 63, 74, 0.98);
+}
+
+.serial-map-label-next {
+  border-color: #e3b34c;
+  box-shadow: 0 0 0 2px rgba(227, 179, 76, 0.5);
+}
+
+.serial-phase-focus {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--gold-text);
+  font-weight: 700;
+}
+
+.serial-phase-clear {
+  min-height: 32px;
+  padding: 2px 8px;
+}
+
+.serial-chapter-highlight {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(227, 179, 76, 0.45);
+}
+
+.serial-chapter-dimmed {
+  opacity: 0.55;
+}
+
+/* ---------- Rak 3D, sampul, penampil buku ---------- */
+
+.bookshelf-view-toggle {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.shelf-3d {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.shelf-3d-canvas {
+  height: 320px;
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  touch-action: manipulation;
+}
+
+.shelf-3d-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.shelf-3d-chip {
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shelf-3d-chip-active {
+  border-color: var(--gold);
+  color: var(--gold-text);
+  cursor: default;
+}
+
+.cover-manager {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.cover-manager h3 {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: calc(1.25rem * var(--font-scale));
+}
+
+.cover-manager p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.cover-sides {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+}
+
+.cover-side {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+
+.cover-side-label {
+  font-size: var(--text-small);
+  font-weight: 700;
+}
+
+.cover-side-preview {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.cover-side-empty {
+  display: grid;
+  place-items: center;
+  height: 120px;
+  border-radius: 8px;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: var(--text-small);
+  text-align: center;
+  padding: var(--space-2);
+}
+
+.cover-side-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.book-viewer {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.book-viewer-canvas {
+  height: 360px;
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  cursor: grab;
+  touch-action: none;
+}
+
+.book-viewer-canvas:active {
+  cursor: grabbing;
+}
+
+.book-viewer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.book-viewer-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+@media (max-width: 639px) {
+  .shelf-3d-canvas {
+    height: 260px;
+  }
+
+  .book-viewer-canvas {
+    height: 300px;
+  }
+
+  .cover-sides {
+    grid-template-columns: 1fr;
+  }
+
+  .cover-side-preview,
+  .cover-side-empty {
+    height: 96px;
+  }
+}

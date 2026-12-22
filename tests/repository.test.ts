@@ -4,7 +4,6 @@ import {
   exportProject,
   getState,
   importProject,
-  resetState,
   saveState,
 } from '../src/lib/repository'
 import { createEmptyState } from '../src/lib/types'
@@ -44,15 +43,33 @@ describe('repository IndexedDB', () => {
     expect(loaded.completed).toEqual(['dermaga-premis'])
   })
 
-  it('reset mengembalikan proyek ke keadaan awal', async () => {
+  it('buku baru tidak menghapus buku lama dan bisa berpindah kembali', async () => {
+    const { createLocalBook, getLibrary, switchLocalBook, deleteLocalBook } =
+      await import('../src/lib/repository')
     const state = createEmptyState()
+    state.project.projectTitle = 'Buku Pertama'
+    state.project.judul = 'Buku Pertama'
     state.project.tema = 'keberanian'
     state.completed = ['dermaga-premis']
     await saveState(state)
 
-    const fresh = await resetState()
-    expect(fresh.completed).toEqual([])
-    expect((await getState()).project.tema).toBe('')
+    const { library, entry } = await createLocalBook()
+    expect(library.entries).toHaveLength(2)
+    expect(entry.state.project.tema).toBe('')
+    expect((await getState()).project.projectTitle).toBe('')
+
+    const first = library.entries.find((item) => item.id !== entry.id)!
+    const back = await switchLocalBook(first.id)
+    expect(back?.entry.state.project.projectTitle).toBe('Buku Pertama')
+    expect((await getState()).project.tema).toBe('keberanian')
+
+    // Buku aktif tidak bisa dihapus; buku non-aktif bisa.
+    expect(await deleteLocalBook(first.id)).toBeNull()
+    const afterDelete = await deleteLocalBook(entry.id)
+    expect(afterDelete?.entries).toHaveLength(1)
+    expect((await getLibrary()).entries[0]?.state.project.projectTitle).toBe(
+      'Buku Pertama',
+    )
   })
 })
 
@@ -68,7 +85,7 @@ describe('ekspor-impor JSON', () => {
     const restored = importProject(exportProject(state))
     expect(restored.project).toEqual(state.project)
     expect(restored.completed).toEqual(state.completed)
-    expect(restored.schemaVersion).toBe(3)
+    expect(restored.schemaVersion).toBe(5)
   })
 
   it('memigrasikan ekspor skema 1 tanpa menghilangkan isian tahap 1–2', () => {
@@ -87,7 +104,7 @@ describe('ekspor-impor JSON', () => {
       updatedAt: '2026-12-21T06:00:00.000Z',
     })
     const migrated = importProject(legacy)
-    expect(migrated.schemaVersion).toBe(3)
+    expect(migrated.schemaVersion).toBe(5)
     expect(migrated.project.logline).toContain('penjaga mercusuar')
     expect(migrated.project.aturanDunia).toContain('menghapus satu ingatan')
     expect(migrated.project.lokasi).toEqual(['Mercusuar Terakhir', 'Kota Garam', ''])
@@ -138,7 +155,7 @@ describe('ekspor-impor JSON', () => {
       updatedAt: '2026-12-21T08:00:00.000Z',
     })
     const migrated = importProject(legacy)
-    expect(migrated.schemaVersion).toBe(3)
+    expect(migrated.schemaVersion).toBe(5)
     expect(migrated.completed).toHaveLength(6)
     expect(migrated.project.projectTitle).toBe('Api Terakhir di Mercusuar')
     expect(migrated.project.characters[0]?.nama).toBe('Nara')
@@ -182,7 +199,7 @@ describe('ekspor-impor JSON', () => {
     await closeRepositoryForTests()
 
     const loaded = await getState()
-    expect(loaded.schemaVersion).toBe(3)
+    expect(loaded.schemaVersion).toBe(5)
     expect(loaded.completed).toEqual(['dermaga-premis', 'gunung-dunia'])
     expect(loaded.project.tema).toBe('keberanian')
     expect(loaded.project.characters).toEqual([])
@@ -236,7 +253,7 @@ describe('ekspor-impor JSON', () => {
     state.celebrationSeen = true
 
     const restored = importProject(exportProject(state))
-    expect(restored.schemaVersion).toBe(3)
+    expect(restored.schemaVersion).toBe(5)
     expect(restored.project.projectTitle).toBe('Api Terakhir di Mercusuar')
     expect(restored.project.revision).toEqual(state.project.revision)
     expect(restored.project.exports).toEqual(state.project.exports)
