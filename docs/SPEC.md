@@ -221,3 +221,18 @@ Setiap tahap: tujuan satu kalimat, 3–7 pertanyaan terpandu, satu contoh isian 
 6. `mentor-ai` Fase 0 (prompt per tahap).
 7. `publish-export` + wiki read-only.
 8. Uji pengguna 3–5 penulis, catat temuan, putuskan V2.
+
+## Peta Cerita MVP (23 Desember 2026, skema 6)
+
+Graph 2D tokoh/tempat/faksi/tujuan/halangan dengan edge berlabel
+hubungan/tujuan/halangan, dibangun atas perintah Sabil dari
+rancangan `rancangan-peta-cerita-graph.md`. Keputusan arsitektur:
+node tertaut sumber tahap 2–3 lewat `sourceKey` deterministik;
+nama node tertaut mengikuti sumbernya dan mengganti nama di peta
+ikut menyunting sumber (satu sumber kebenaran). Node/edge semaian
+yang dihapus dicatat di `dismissedSources`/`dismissedEdges` agar
+migrasi idempoten tidak menumbuhkannya lagi. Batas: 300 node,
+600 edge, profil maks 24 field × 2.000 karakter. Ringkasan graph
+masuk prompt Nara; panel Referensi editor menampilkan node relevan
+scene aktif. Kanvas SVG buatan sendiri, tanpa dependensi baru dan
+tanpa three.js.

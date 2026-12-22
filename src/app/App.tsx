@@ -28,6 +28,8 @@ const JourneyMap = lazy(() => import('../features/journey-map/JourneyMap'))
 // Chunk editor (TipTap) terpisah: layar editor tidak memuat three.js,
 // dan layar peta tidak memuat TipTap.
 const ManuscriptEditor = lazy(() => import('../features/manuscript/ManuscriptEditor'))
+// Peta Cerita 2D (SVG): chunk sendiri, tidak memuat three.js.
+const StoryGraphPage = lazy(() => import('../features/story-graph/StoryGraphPage'))
 
 function MapLoading() {
   return (
@@ -52,6 +54,8 @@ export default function App() {
   const readerOpen = useAppStore((state) => state.readerOpen)
   const openReader = useAppStore((state) => state.openReader)
   const printOpen = useAppStore((state) => state.printOpen)
+  const storyGraphOpen = useAppStore((state) => state.storyGraphOpen)
+  const openStoryGraph = useAppStore((state) => state.openStoryGraph)
   const theme = useAppStore((state) => state.theme)
   const setTheme = useAppStore((state) => state.setTheme)
   const recordJsonExport = useAppStore((state) => state.recordJsonExport)
@@ -81,10 +85,13 @@ export default function App() {
         if (!state.readerOpen) state.openReader()
       } else if (window.location.hash === '#cetak') {
         if (!state.printOpen) state.openPrint()
+      } else if (window.location.hash === '#peta-cerita') {
+        if (!state.storyGraphOpen) state.openStoryGraph()
       } else {
         if (state.editorOpen) state.closeEditor()
         if (state.readerOpen) state.closeReader()
         if (state.printOpen) state.closePrint()
+        if (state.storyGraphOpen) state.closeStoryGraph()
       }
     }
     window.addEventListener('hashchange', onHashChange)
@@ -245,6 +252,16 @@ export default function App() {
           type="button"
           className={itemClass}
           onClick={() => {
+            openStoryGraph()
+            closeMenu()
+          }}
+        >
+          <MapIcon /> Peta Cerita
+        </button>
+        <button
+          type="button"
+          className={itemClass}
+          onClick={() => {
             setBookshelfOpen(true)
             closeMenu()
           }}
@@ -269,6 +286,23 @@ export default function App() {
 
   const showCelebration =
     loaded && completedCount >= 8 && !data.celebrationSeen
+
+  if (storyGraphOpen) {
+    return (
+      <div className="app-shell">
+        <Suspense
+          fallback={
+            <p className="editor-loading" role="status">
+              Memuat Peta Cerita…
+            </p>
+          }
+        >
+          <StoryGraphPage />
+        </Suspense>
+        <SyncOverlays />
+      </div>
+    )
+  }
 
   if (readerOpen) {
     return (

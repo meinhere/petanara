@@ -16,7 +16,19 @@ import {
   type RevisionItemId,
   type SceneCard,
   type StageId,
+  type StoryEdge,
+  type StoryEdgeKind,
+  type StoryNode,
+  type StoryNodeKind,
 } from './types'
+import {
+  addStoryEdge,
+  addStoryNode,
+  removeStoryEdge,
+  removeStoryNode,
+  updateStoryEdge,
+  updateStoryNode,
+} from './storyGraph'
 import { useMediaQuery } from './useMediaQuery'
 import * as repository from './repository'
 import type { LocalBookSummary } from './repository'
@@ -97,6 +109,7 @@ interface AppStore {
   editorEntryId: string | null
   readerOpen: boolean
   printOpen: boolean
+  storyGraphOpen: boolean
   started: boolean
   mode: ViewMode
   theme: Theme
@@ -175,6 +188,14 @@ interface AppStore {
   clearSerialPhaseFocus: () => void
   /** Pasang/hapus sampul satu sisi buku aktif (data URL terkompresi). */
   setCover: (side: CoverSide, dataUrl: string | null) => void
+  openStoryGraph: () => void
+  closeStoryGraph: () => void
+  addGraphNode: (kind: StoryNodeKind, name: string, position?: { x: number; y: number }) => string | null
+  updateGraphNode: (id: string, patch: Partial<StoryNode>) => void
+  removeGraphNode: (id: string) => void
+  addGraphEdge: (from: string, to: string, kind: StoryEdgeKind, label: string) => string | null
+  updateGraphEdge: (id: string, patch: Partial<StoryEdge>) => void
+  removeGraphEdge: (id: string) => void
   importData: (state: ProjectState) => Promise<void>
   /** Terapkan dokumen dari cloud (sinkronisasi V2.0) ke perangkat ini. */
   applySyncedData: (state: ProjectState, cloudProjectId?: string) => Promise<void>
@@ -312,6 +333,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     typeof window !== 'undefined' && window.location.hash === '#baca',
   printOpen:
     typeof window !== 'undefined' && window.location.hash === '#cetak',
+  storyGraphOpen:
+    typeof window !== 'undefined' && window.location.hash === '#peta-cerita',
   started: false,
   mode: initialMode(),
   theme: initialTheme(),
@@ -380,10 +403,24 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   updateCharacter: (id, patch) => {
+    const project = get().data.project
+    // Nama tokoh satu sumber kebenaran: node tertaut ikut berganti nama.
+    const graph =
+      patch.nama !== undefined
+        ? {
+            ...project.storyGraph,
+            nodes: project.storyGraph.nodes.map((node) =>
+              node.sourceKey === `karakter:${id}`
+                ? { ...node, name: patch.nama!.trim() || node.name }
+                : node,
+            ),
+          }
+        : project.storyGraph
     get().updateProject({
-      characters: get().data.project.characters.map((character) =>
+      characters: project.characters.map((character) =>
         character.id === id ? { ...character, ...patch, id } : character,
       ),
+      storyGraph: graph,
     })
   },
 
@@ -395,6 +432,17 @@ export const useAppStore = create<AppStore>((set, get) => ({
       scenes: project.scenes.map((scene) =>
         scene.povCharacterId === id ? { ...scene, povCharacterId: undefined } : scene,
       ),
+      // Node peta tokoh ini dilepas tautannya, bukan dihapus: profil
+      // yang sudah diisi di Peta Cerita tidak boleh hilang diam-diam.
+      storyGraph: {
+        ...project.storyGraph,
+        nodes: project.storyGraph.nodes.map((node) =>
+          node.sourceKey === `karakter:${id}` ? { ...node, sourceKey: undefined } : node,
+        ),
+        dismissedSources: project.storyGraph.dismissedSources.includes(`karakter:${id}`)
+          ? project.storyGraph.dismissedSources
+          : [...project.storyGraph.dismissedSources, `karakter:${id}`],
+      },
     })
   },
 
@@ -642,6 +690,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       editorEntryId: entryId ?? get().editorEntryId,
       readerOpen: false,
       printOpen: false,
+      storyGraphOpen: false,
       panelOpen: false,
     })
     replaceHash('#editor')
@@ -947,6 +996,78 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setCover: (side, dataUrl) => {
     const covers = get().data.project.covers
     get().updateProject({ covers: { ...covers, [side]: dataUrl } })
+  },
+
+  openStoryGraph: () => {
+    get().flushSave()
+    set({
+      storyGraphOpen: true,
+      editorOpen: false,
+      readerOpen: false,
+      printOpen: false,
+      panelOpen: false,
+    })
+    replaceHash('#peta-cerita')
+  },
+
+  closeStoryGraph: () => {
+    get().flushSave()
+    set({ storyGraphOpen: false })
+    replaceHash('')
+  },
+
+  addGraphNode: (kind, name, position) => {
+    const { graph, node } = addStoryNode(get().data.project.storyGraph, kind, name, position)
+    if (!node) return null
+    get().updateProject({ storyGraph: graph })
+    return node.id
+  },
+
+  updateGraphNode: (id, patch) => {
+    const project = get().data.project
+    const node = project.storyGraph.nodes.find((n) => n.id === id)
+    if (!node) return
+    const graph = updateStoryNode(project.storyGraph, id, patch)
+    // Ganti nama node tertaut ikut menyunting sumber tahap 2–3.
+    let characters = project.characters
+    let lokasi = project.lokasi
+    if (patch.name !== undefined && node.sourceKey?.startsWith('karakter:')) {
+      const charId = node.sourceKey.slice('karakter:'.length)
+      characters = characters.map((c) => (c.id === charId ? { ...c, nama: patch.name! } : c))
+    } else if (patch.name !== undefined && node.sourceKey?.startsWith('lokasi:')) {
+      const index = Number(node.sourceKey.slice('lokasi:'.length))
+      if (Number.isInteger(index) && index >= 0) {
+        lokasi = [...lokasi]
+        while (lokasi.length <= index) lokasi.push('')
+        lokasi[index] = patch.name
+      }
+    }
+    get().updateProject({ storyGraph: graph, characters, lokasi })
+  },
+
+  removeGraphNode: (id) => {
+    get().updateProject({
+      storyGraph: removeStoryNode(get().data.project.storyGraph, id),
+    })
+  },
+
+  addGraphEdge: (from, to, kind, label) => {
+    const { graph, edge } = addStoryEdge(get().data.project.storyGraph, from, to, kind, label)
+    if (!edge) return null
+    get().updateProject({ storyGraph: graph })
+    return edge.id
+  },
+
+  updateGraphEdge: (id, patch) => {
+    get().updateProject({
+      storyGraph: updateStoryEdge(get().data.project.storyGraph, id, patch),
+    })
+  },
+
+  removeGraphEdge: (id) => {
+    get().updateProject({
+      storyGraph: removeStoryEdge(get().data.project.storyGraph, id),
+    })
   },
 
   clearJustCompleted: () => set({ justCompleted: null }),

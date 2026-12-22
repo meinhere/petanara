@@ -63,7 +63,7 @@ function legacyState(schemaVersion: number) {
 describe('migrasi skema sampul (5)', () => {
   it('dokumen skema 4 tanpa sampul menjadi skema 5, naskah utuh', () => {
     const migrated = migrateState(legacyState(4))
-    expect(migrated.schemaVersion).toBe(5)
+    expect(migrated.schemaVersion).toBe(6)
     expect(migrated.project.covers).toEqual({
       front: null,
       back: null,

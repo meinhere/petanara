@@ -83,9 +83,17 @@ describe('ekspor-impor JSON', () => {
     state.completed = ['dermaga-premis', 'gunung-dunia']
 
     const restored = importProject(exportProject(state))
-    expect(restored.project).toEqual(state.project)
+    // Lokasi tahap 2 menumbuhkan node Tempat Peta Cerita (skema 6);
+    // selebihnya proyek identik.
+    expect(restored.project.storyGraph.nodes.map((n) => n.name)).toEqual([
+      'Mercusuar Terakhir',
+      'Kota Garam',
+    ])
+    expect({ ...restored.project, storyGraph: state.project.storyGraph }).toEqual(
+      state.project,
+    )
     expect(restored.completed).toEqual(state.completed)
-    expect(restored.schemaVersion).toBe(5)
+    expect(restored.schemaVersion).toBe(6)
   })
 
   it('memigrasikan ekspor skema 1 tanpa menghilangkan isian tahap 1–2', () => {
@@ -104,7 +112,7 @@ describe('ekspor-impor JSON', () => {
       updatedAt: '2026-12-21T06:00:00.000Z',
     })
     const migrated = importProject(legacy)
-    expect(migrated.schemaVersion).toBe(5)
+    expect(migrated.schemaVersion).toBe(6)
     expect(migrated.project.logline).toContain('penjaga mercusuar')
     expect(migrated.project.aturanDunia).toContain('menghapus satu ingatan')
     expect(migrated.project.lokasi).toEqual(['Mercusuar Terakhir', 'Kota Garam', ''])
@@ -155,7 +163,7 @@ describe('ekspor-impor JSON', () => {
       updatedAt: '2026-12-21T08:00:00.000Z',
     })
     const migrated = importProject(legacy)
-    expect(migrated.schemaVersion).toBe(5)
+    expect(migrated.schemaVersion).toBe(6)
     expect(migrated.completed).toHaveLength(6)
     expect(migrated.project.projectTitle).toBe('Api Terakhir di Mercusuar')
     expect(migrated.project.characters[0]?.nama).toBe('Nara')
@@ -199,7 +207,7 @@ describe('ekspor-impor JSON', () => {
     await closeRepositoryForTests()
 
     const loaded = await getState()
-    expect(loaded.schemaVersion).toBe(5)
+    expect(loaded.schemaVersion).toBe(6)
     expect(loaded.completed).toEqual(['dermaga-premis', 'gunung-dunia'])
     expect(loaded.project.tema).toBe('keberanian')
     expect(loaded.project.characters).toEqual([])
@@ -253,7 +261,7 @@ describe('ekspor-impor JSON', () => {
     state.celebrationSeen = true
 
     const restored = importProject(exportProject(state))
-    expect(restored.schemaVersion).toBe(5)
+    expect(restored.schemaVersion).toBe(6)
     expect(restored.project.projectTitle).toBe('Api Terakhir di Mercusuar')
     expect(restored.project.revision).toEqual(state.project.revision)
     expect(restored.project.exports).toEqual(state.project.exports)

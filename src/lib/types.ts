@@ -198,6 +198,48 @@ export interface BookCovers {
 
 export const EMPTY_COVERS: BookCovers = { front: null, back: null, spine: null }
 
+/**
+ * Peta Cerita (skema 6): graph tokoh/tempat/faksi/tujuan/halangan.
+ * Node tertaut sumber tahap 2–3 lewat `sourceKey` deterministik
+ * ("karakter:<id>" / "lokasi:<indeks>"); nama node tertaut selalu
+ * mengikuti sumbernya dan menyunting nama di peta ikut menyunting
+ * sumber — satu sumber kebenaran, tidak ada salinan yang saling
+ * menimpa diam-diam. `dismissedSources` mencatat node tertaut yang
+ * sengaja dihapus pengguna agar migrasi tidak menumbuhkannya lagi.
+ */
+export type StoryNodeKind = 'tokoh' | 'tempat' | 'faksi' | 'tujuan' | 'halangan'
+export type StoryEdgeKind = 'hubungan' | 'tujuan' | 'halangan'
+
+export interface StoryNode {
+  id: string
+  kind: StoryNodeKind
+  name: string
+  x: number
+  y: number
+  /** Profil bebas per jenis; field dikenal dirender formulir kartu. */
+  profile: Record<string, string>
+  status?: string
+  sourceKey?: string
+}
+
+export interface StoryEdge {
+  id: string
+  from: string
+  to: string
+  kind: StoryEdgeKind
+  label: string
+}
+
+export interface StoryGraph {
+  nodes: StoryNode[]
+  edges: StoryEdge[]
+  dismissedSources: string[]
+  /** Id edge semaian yang sengaja dihapus, agar tidak tumbuh lagi. */
+  dismissedEdges: string[]
+}
+
+export const EMPTY_STORY_GRAPH: StoryGraph = { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] }
+
 export interface ProjectData {
   judul: string
   /** Judul novel sementara dari tahap 8; sumber judul ekspor. */
@@ -217,10 +259,12 @@ export interface ProjectData {
   exports: ExportEvent[]
   /** Sampul depan/belakang/punggung (skema 5). */
   covers: BookCovers
+  /** Graph Peta Cerita (skema 6). */
+  storyGraph: StoryGraph
 }
 
 export interface ProjectState {
-  schemaVersion: 5
+  schemaVersion: 6
   project: ProjectData
   completed: StageId[]
   /** Kartu perayaan 8/8 hanya ditampilkan sekali. */
@@ -258,11 +302,12 @@ export const EMPTY_PROJECT: ProjectData = {
   revision: createEmptyRevision(),
   exports: [],
   covers: { ...EMPTY_COVERS },
+  storyGraph: { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] },
 }
 
 export function createEmptyState(): ProjectState {
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     project: {
       ...EMPTY_PROJECT,
       lokasi: [...EMPTY_PROJECT.lokasi],
@@ -272,6 +317,7 @@ export function createEmptyState(): ProjectState {
       revision: createEmptyRevision(),
       exports: [],
       covers: { ...EMPTY_COVERS },
+      storyGraph: { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] },
     },
     completed: [],
     celebrationSeen: false,

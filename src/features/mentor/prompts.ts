@@ -6,6 +6,7 @@ import {
   sortedScenes,
 } from '../../lib/manuscript'
 import { revisionCheckedCount } from '../../lib/revision'
+import { graphSummaryLines } from '../../lib/storyGraph'
 import { getStage, PLOT_BEATS } from '../stage-wizard/stages'
 
 /** Persona mentor di dalam produk; nama final keputusan Sabil 21 Desember 2026. */
@@ -80,6 +81,9 @@ function projectDataLines(state: ProjectState): string[] {
     '',
     'Scene saya:',
     ...(sceneLines.length ? sceneLines : ['- (belum ada scene)']),
+    ...(graphSummaryLines(p.storyGraph).length
+      ? ['', ...graphSummaryLines(p.storyGraph)]
+      : []),
   ]
 }
 

@@ -15,7 +15,8 @@ import {
   totalWordCount,
   type ManuscriptEntry,
 } from '../../lib/manuscript'
-import type { ProjectData, RichTextDocument } from '../../lib/types'
+import type { ProjectData, RichTextDocument, SceneCard } from '../../lib/types'
+import { relevantNodesForScene, STORY_NODE_LABELS } from '../../lib/storyGraph'
 import { downloadText } from '../publish/download'
 import { AccountMenu } from '../../components/AccountPanel'
 import {
@@ -503,7 +504,15 @@ function BabCard({
   )
 }
 
-function ReferenceCard({ project }: { project: ProjectData }) {
+function ReferenceCard({
+  project,
+  scene,
+}: {
+  project: ProjectData
+  scene?: SceneCard | null
+}) {
+  const openStoryGraph = useAppStore((state) => state.openStoryGraph)
+  const graphNodes = relevantNodesForScene(project.storyGraph, scene ?? null)
   const locations = project.lokasi.map((item) => item.trim()).filter(Boolean)
   const itemCount =
     project.characters.length + locations.length + (project.aturanDunia.trim() ? 1 : 0)
@@ -558,6 +567,34 @@ function ReferenceCard({ project }: { project: ProjectData }) {
         ) : (
           <p className="ref-empty">Belum diisi di Gunung Dunia.</p>
         )}
+      </RefSection>
+
+      <RefSection title="Peta Cerita" defaultOpen>
+        {graphNodes.length > 0 ? (
+          <ul className="ref-characters">
+            {graphNodes.map((node) => (
+              <li key={node.id}>
+                <strong>{node.name}</strong> — {STORY_NODE_LABELS[node.kind]}
+                {(node.profile.sifatKuat || node.profile.suasana || node.profile.deskripsi) && (
+                  <span className="ref-character-want">
+                    {node.profile.sifatKuat || node.profile.suasana || node.profile.deskripsi}
+                  </span>
+                )}
+                {node.profile.caraBicara && (
+                  <span className="ref-character-want">Bicara: {node.profile.caraBicara}</span>
+                )}
+                {node.profile.keahlian && (
+                  <span className="ref-character-want">Keahlian: {node.profile.keahlian}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="ref-empty">Belum ada node di Peta Cerita.</p>
+        )}
+        <button type="button" className="btn btn-ghost btn-small" onClick={openStoryGraph}>
+          Buka Peta Cerita
+        </button>
       </RefSection>
 
       <RefSection title="Karakter">
@@ -710,7 +747,7 @@ export default function ManuscriptEditor() {
               </div>
             </>
           ) : (
-            <ReferenceCard project={data.project} />
+            <ReferenceCard project={data.project} scene={selected?.scene ?? null} />
           )}
         </div>
       )}
@@ -718,7 +755,7 @@ export default function ManuscriptEditor() {
       <div className={`editor-body${mobileTab !== 'editor' ? ' editor-body-mobile-hidden' : ''}`}>
         <aside className="editor-list" aria-label="Panel bab dan referensi">
           {babCard}
-          <ReferenceCard project={data.project} />
+          <ReferenceCard project={data.project} scene={selected?.scene ?? null} />
         </aside>
 
         {selected ? (

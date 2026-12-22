@@ -29,6 +29,7 @@ import {
 } from './serial'
 import { displayTitle, totalWordCount } from './manuscript'
 import { normalizeCovers } from './cover'
+import { normalizeStoryGraph } from './storyGraph'
 import { newId } from './types'
 
 const DB_NAME = 'petanara'
@@ -635,7 +636,8 @@ function validateState(value: unknown): ProjectState {
     value.schemaVersion !== 2 &&
     value.schemaVersion !== 3 &&
     value.schemaVersion !== 4 &&
-    value.schemaVersion !== 5
+    value.schemaVersion !== 5 &&
+    value.schemaVersion !== 6
   ) {
     throw new Error('Versi skema file tidak didukung. Ekspor ulang dari PetaNara versi ini.')
   }
@@ -671,7 +673,7 @@ function validateState(value: unknown): ProjectState {
     typeof project.projectTitle === 'string' ? project.projectTitle : judulLama
 
   return normalizeState({
-    schemaVersion: 5,
+    schemaVersion: 6,
     project: {
       judul: judulLama,
       projectTitle,
@@ -691,6 +693,11 @@ function validateState(value: unknown): ProjectState {
       revision: validateRevision(project.revision),
       exports: validateExports(project.exports),
       covers: normalizeCovers(project.covers),
+      storyGraph: { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] },
+      // Graph mentah diteruskan lewat normalizeState di bawah.
+      ...(isRecord(project.storyGraph) || Array.isArray(project.storyGraph)
+        ? { storyGraph: project.storyGraph as never }
+        : {}),
     },
     completed,
     celebrationSeen: value.celebrationSeen === true,
@@ -743,9 +750,7 @@ function normalizeState(state: ProjectState): ProjectState {
     ? state.project.projectTitle
     : (state.project.judul ?? '')
   const completed = [...new Set(state.completed)]
-  return {
-    schemaVersion: 5,
-    project: {
+  const normalizedProject: ProjectData = {
       ...state.project,
       judul: title,
       projectTitle: title,
@@ -761,6 +766,14 @@ function normalizeState(state: ProjectState): ProjectState {
       },
       revision,
       exports: exports.map((event) => ({ ...event })),
+  }
+  return {
+    schemaVersion: 6,
+    project: {
+      ...normalizedProject,
+      // Graph dinormalisasi terhadap karakter/lokasi hasil akhir:
+      // node awal tumbuh deterministik, nama tertaut mengikuti sumber.
+      storyGraph: normalizeStoryGraph(state.project.storyGraph, normalizedProject),
     },
     completed,
     // Perayaan hanya bermakna pada perjalanan tuntas; flag lama pada
