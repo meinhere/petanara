@@ -9,6 +9,8 @@ import CelebrationCard from '../components/CelebrationCard'
 import BackupBanner from '../components/BackupBanner'
 import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import TopbarMenu from '../components/TopbarMenu'
+import { AccountMenu, AccountSection, SyncOverlays } from '../components/AccountPanel'
+import { initSync } from '../lib/sync'
 import {
   BookIcon,
   DownloadIcon,
@@ -62,6 +64,13 @@ export default function App() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Sinkronisasi V2.0 mulai setelah data lokal termuat, agar rekonsiliasi
+  // membandingkan proyek sebenarnya. Tanpa env Supabase ini nonaktif
+  // dan aplikasi berjalan local-first seperti V1.
+  useEffect(() => {
+    if (loaded) void initSync()
+  }, [loaded])
 
   // Hash adalah rute layar penuh: #editor, #baca, dan #cetak saling
   // eksklusif dan tidak satu pun me-render Canvas peta.
@@ -260,9 +269,13 @@ export default function App() {
           <>
             <MotionOptions />
             <CompactLabelOptions />
+            <AccountSection />
           </>
         ) : (
-          <MotionControl />
+          <>
+            <MotionControl />
+            <AccountMenu />
+          </>
         )}
       </>
     )
@@ -275,6 +288,7 @@ export default function App() {
     return (
       <div className="app-shell">
         <ReadingPage />
+        <SyncOverlays />
       </div>
     )
   }
@@ -283,6 +297,7 @@ export default function App() {
     return (
       <div className="app-shell">
         <PrintView />
+        <SyncOverlays />
       </div>
     )
   }
@@ -302,6 +317,7 @@ export default function App() {
         >
           <ManuscriptEditor />
         </Suspense>
+        <SyncOverlays />
       </div>
     )
   }
@@ -386,6 +402,7 @@ export default function App() {
         <StagePanel />
         {showCelebration && <CelebrationCard />}
       </main>
+      <SyncOverlays />
     </div>
   )
 }

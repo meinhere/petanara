@@ -151,6 +151,8 @@ interface AppStore {
   flushSave: () => void
   resetDemo: () => Promise<void>
   importData: (state: ProjectState) => Promise<void>
+  /** Terapkan dokumen dari cloud (sinkronisasi V2.0) ke perangkat ini. */
+  applySyncedData: (state: ProjectState) => Promise<void>
   clearJustCompleted: () => void
 }
 
@@ -792,6 +794,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
     // Data yang baru diimpor persis sama dengan berkas sumbernya, jadi
     // berkas itu adalah cadangan yang berlaku saat ini.
     get().recordJsonExport()
+  },
+
+  applySyncedData: async (state) => {
+    // Dokumen cloud menjadi proyek lokal apa adanya dan tersimpan ke
+    // IndexedDB, agar perangkat ini tetap bisa menulis offline.
+    // Berbeda dari impor JSON: tidak mencatat ekspor dan tidak menutup
+    // editor/panel yang sedang terbuka — sinkronisasi latar tidak boleh
+    // merebut layar dari penulis yang sedang bekerja.
+    await repository.saveState(state)
+    const current = currentStageIndex(state.completed)
+    const stage = STAGES[current] ?? STAGES[STAGES.length - 1]
+    set({
+      data: state,
+      selectedStageId: get().panelOpen
+        ? get().selectedStageId
+        : (stage?.id ?? 'dermaga-premis'),
+      started: state.completed.length > 0 || get().started,
+      saveStatus: 'saved',
+    })
+    recordRhythmSnapshot(get, set)
   },
 
   clearJustCompleted: () => set({ justCompleted: null }),

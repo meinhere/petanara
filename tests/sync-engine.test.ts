@@ -1,0 +1,411 @@
+import { describe, expect, it } from 'vitest'
+import { SyncEngine } from '../src/lib/sync/engine'
+import { documentHash, isEmptyProject } from '../src/lib/sync/document'
+import type {
+  CloudProject,
+  SyncClient,
+  SyncMeta,
+  SyncMetaStorage,
+  SyncUser,
+} from '../src/lib/sync/types'
+import { createEmptyState, type ProjectState } from '../src/lib/types'
+
+const USER: SyncUser = { id: 'user-1', email: 'sabil@example.com' }
+
+function makeState(title: string, words: number, completed = 0): ProjectState {
+  const state = createEmptyState()
+  state.project.projectTitle = title
+  state.project.judul = title
+  state.project.logline = `Logline ${title}`
+  state.project.tema = 'Tema uji'
+  state.project.outline = [
+    {
+      id: 'bab-1',
+      judul: 'Bab 1',
+      isi: 'Pembuka',
+      content: { doc: null, text: Array(words).fill('kata').join(' ') },
+    },
+  ]
+  state.completed = (
+    [
+      'dermaga-premis',
+      'gunung-dunia',
+      'kota-karakter',
+      'menara-plot',
+      'hutan-scene',
+      'perpustakaan-draft',
+      'cermin-revisi',
+      'gerbang-terbit',
+    ] as const
+  ).slice(0, completed)
+  state.updatedAt = '2026-12-22T08:00:00.000Z'
+  return state
+}
+
+interface VersionRow {
+  projectId: string
+  version: number
+  document: ProjectState
+}
+
+/** Klien cloud in-memory dengan kontrak yang sama seperti adapter Supabase. */
+class MockClient implements SyncClient {
+  projects: CloudProject[] = []
+  versions: VersionRow[] = []
+  pruneCalls: { projectId: string; keep: number }[] = []
+  user: SyncUser | null = null
+  private authCallbacks = new Set<(user: SyncUser | null) => void>()
+  private realtimeCallbacks = new Set<(project: CloudProject) => void>()
+  private counter = 0
+
+  async getCurrentUser() {
+    return this.user
+  }
+  async signIn() {
+    this.user = USER
+    for (const cb of this.authCallbacks) cb(USER)
+    return USER
+  }
+  async signUp() {
+    return { needsEmailConfirmation: true }
+  }
+  async signOut() {
+    this.user = null
+    for (const cb of this.authCallbacks) cb(null)
+  }
+  onAuthChange(callback: (user: SyncUser | null) => void) {
+    this.authCallbacks.add(callback)
+    return () => this.authCallbacks.delete(callback)
+  }
+  async listProjects(ownerId: string) {
+    return this.projects
+      .filter((row) => row.ownerId === ownerId)
+      .map((row) => structuredClone(row))
+  }
+  async createProject(ownerId: string, title: string, document: ProjectState) {
+    this.counter += 1
+    const row: CloudProject = {
+      id: `cloud-${this.counter}`,
+      ownerId,
+      title,
+      document: structuredClone(document),
+      version: 1,
+      createdAt: '2026-12-22T08:00:00.000Z',
+      updatedAt: `2026-12-22T08:0${this.counter}:00.000Z`,
+    }
+    this.projects.push(row)
+    return structuredClone(row)
+  }
+  async updateProject(
+    id: string,
+    expectedVersion: number,
+    title: string,
+    document: ProjectState,
+  ) {
+    const row = this.projects.find((item) => item.id === id)
+    if (!row || row.version !== expectedVersion) return null
+    row.title = title
+    row.document = structuredClone(document)
+    row.version += 1
+    row.updatedAt = '2026-12-22T09:00:00.000Z'
+    return structuredClone(row)
+  }
+  async insertVersion(
+    projectId: string,
+    _ownerId: string,
+    version: number,
+    document: ProjectState,
+  ) {
+    this.versions.push({ projectId, version, document: structuredClone(document) })
+  }
+  async pruneVersions(projectId: string, keep: number) {
+    this.pruneCalls.push({ projectId, keep })
+    const mine = this.versions.filter((row) => row.projectId === projectId)
+    const excess = mine.length - keep
+    if (excess > 0) {
+      const remove = new Set(mine.slice(0, excess))
+      this.versions = this.versions.filter((row) => !remove.has(row))
+    }
+  }
+  subscribeProjects(_ownerId: string, callback: (project: CloudProject) => void) {
+    this.realtimeCallbacks.add(callback)
+    return () => this.realtimeCallbacks.delete(callback)
+  }
+  /** Simulasikan dorongan dari perangkat lain + event realtime-nya. */
+  simulateRemotePush(projectId: string, document: ProjectState) {
+    const row = this.projects.find((item) => item.id === projectId)!
+    row.document = structuredClone(document)
+    row.version += 1
+    row.updatedAt = '2026-12-22T10:00:00.000Z'
+    for (const cb of this.realtimeCallbacks) cb(structuredClone(row))
+    return row
+  }
+}
+
+function memoryMeta(initial: SyncMeta | null = null): SyncMetaStorage & {
+  current: SyncMeta | null
+} {
+  return {
+    current: initial,
+    load() {
+      return this.current
+    },
+    save(meta) {
+      this.current = meta
+    },
+  }
+}
+
+function setup(localState: ProjectState, options: { online?: boolean } = {}) {
+  const client = new MockClient()
+  const local = {
+    state: localState,
+    getState() {
+      return this.state
+    },
+    async applyState(state: ProjectState) {
+      this.state = structuredClone(state)
+    },
+  }
+  const meta = memoryMeta()
+  let online = options.online ?? true
+  const engine = new SyncEngine({
+    client,
+    local,
+    metaStorage: meta,
+    isOnline: () => online,
+    debounceMs: 5,
+    now: () => new Date('2026-12-22T15:20:00+07:00'),
+  })
+  return {
+    client,
+    local,
+    meta,
+    engine,
+    setOnline(value: boolean) {
+      online = value
+      engine.setOnline(value)
+    },
+  }
+}
+
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 30))
+}
+
+describe('mesin sinkronisasi V2.0', () => {
+  it('env kosong: fitur nonaktif dan tidak menyentuh lokal', async () => {
+    const localState = makeState('Novel Laptop', 100, 7)
+    const engine = new SyncEngine({
+      client: null,
+      local: {
+        getState: () => localState,
+        applyState: async () => undefined,
+      },
+    })
+    await engine.init()
+    expect(engine.getSnapshot().status).toBe('disabled')
+    engine.notifyLocalChange()
+    expect(engine.getSnapshot().status).toBe('disabled')
+  })
+
+  it('masuk pertama di laptop berisi: proyek lokal diunggah apa adanya', async () => {
+    const localState = makeState('Pemburu Naga', 5802, 7)
+    const { client, engine, meta } = setup(localState)
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    const snapshot = engine.getSnapshot()
+    expect(snapshot.status).toBe('synced')
+    expect(client.projects).toHaveLength(1)
+    expect(client.projects[0]!.document.project.logline).toBe(
+      'Logline Pemburu Naga',
+    )
+    expect(meta.current?.projectId).toBe(client.projects[0]!.id)
+    expect(meta.current?.lastSyncedHash).toBe(documentHash(localState))
+  })
+
+  it('masuk di HP kosong: proyek cloud diunduh menjadi proyek lokal', async () => {
+    const cloudState = makeState('Pemburu Naga', 5802, 7)
+    const { client, local, engine } = setup(createEmptyState())
+    await client.createProject(USER.id, 'Pemburu Naga', cloudState)
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    expect(engine.getSnapshot().status).toBe('synced')
+    expect(local.state.project.projectTitle).toBe('Pemburu Naga')
+    expect(local.state.completed).toHaveLength(7)
+  })
+
+  it('kedua sisi berisi dan berbeda: pilihan tampil, tidak ada yang ditimpa', async () => {
+    const { client, local, engine } = setup(makeState('Versi Laptop', 1000, 6))
+    await client.createProject(USER.id, 'Versi Cloud', makeState('Versi Cloud', 2000, 7))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    const snapshot = engine.getSnapshot()
+    expect(snapshot.status).toBe('conflict')
+    expect(snapshot.pendingChoice?.local.wordCount).toBe(1000)
+    expect(snapshot.pendingChoice?.cloud.wordCount).toBe(2000)
+    expect(snapshot.pendingChoice?.cloud.completedStages).toBe(7)
+    // Lokal dan cloud utuh sebelum pengguna memilih.
+    expect(local.state.project.projectTitle).toBe('Versi Laptop')
+    expect(client.projects[0]!.document.project.projectTitle).toBe('Versi Cloud')
+  })
+
+  it('pilihan simpan keduanya: dua proyek cloud, lokal tetap aktif', async () => {
+    const { client, local, engine } = setup(makeState('Versi Laptop', 1000, 6))
+    await client.createProject(USER.id, 'Versi Cloud', makeState('Versi Cloud', 2000, 7))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await engine.resolveChoice('both')
+    expect(engine.getSnapshot().status).toBe('synced')
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+    expect(client.projects).toHaveLength(2)
+    expect(local.state.project.projectTitle).toBe('Versi Laptop')
+    expect(engine.getSnapshot().projects).toHaveLength(2)
+  })
+
+  it('pilihan versi cloud: lokal diganti, versi lama masuk riwayat', async () => {
+    const { client, local, engine } = setup(makeState('Versi Laptop', 1000, 6))
+    const cloud = await client.createProject(
+      USER.id,
+      'Versi Cloud',
+      makeState('Versi Cloud', 2000, 7),
+    )
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await engine.resolveChoice('cloud')
+    expect(local.state.project.projectTitle).toBe('Versi Cloud')
+    expect(engine.getSnapshot().status).toBe('synced')
+    const preserved = client.versions.find((row) => row.projectId === cloud.id)
+    expect(preserved?.document.project.projectTitle).toBe('Versi Laptop')
+  })
+
+  it('pilihan versi perangkat ini: cloud ditimpa, versi cloud masuk riwayat', async () => {
+    const { client, engine } = setup(makeState('Versi Laptop', 1000, 6))
+    const cloud = await client.createProject(
+      USER.id,
+      'Versi Cloud',
+      makeState('Versi Cloud', 2000, 7),
+    )
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await engine.resolveChoice('local')
+    const row = client.projects.find((item) => item.id === cloud.id)!
+    expect(row.document.project.projectTitle).toBe('Versi Laptop')
+    expect(row.version).toBe(2)
+    const preserved = client.versions.find((item) => item.projectId === cloud.id)
+    expect(preserved?.document.project.projectTitle).toBe('Versi Cloud')
+    expect(client.pruneCalls).toContainEqual({ projectId: cloud.id, keep: 50 })
+  })
+
+  it('perubahan lokal terdorong: versi naik dan salinan lama masuk riwayat', async () => {
+    const { client, local, engine } = setup(makeState('Novel', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    local.state = makeState('Novel', 250, 2)
+    engine.notifyLocalChange()
+    await engine.flushPush()
+    const row = client.projects[0]!
+    expect(row.version).toBe(2)
+    expect(row.document.project.outline[0]!.content.text.split(' ')).toHaveLength(250)
+    expect(client.versions).toHaveLength(1)
+    expect(client.versions[0]!.version).toBe(1)
+    expect(engine.getSnapshot().status).toBe('synced')
+    expect(engine.getSnapshot().pendingPush).toBe(false)
+  })
+
+  it('offline: perubahan antre lalu terdorong otomatis saat online', async () => {
+    const ctx = setup(makeState('Novel', 100, 2))
+    await ctx.engine.init()
+    await ctx.engine.signIn(USER.email, 'rahasia')
+    ctx.setOnline(false)
+    ctx.local.state = makeState('Novel', 400, 2)
+    ctx.engine.notifyLocalChange()
+    await ctx.engine.flushPush()
+    expect(ctx.engine.getSnapshot().status).toBe('offline')
+    expect(ctx.engine.getSnapshot().pendingPush).toBe(true)
+    expect(ctx.client.projects[0]!.version).toBe(1)
+    ctx.setOnline(true)
+    await settle()
+    expect(ctx.engine.getSnapshot().status).toBe('synced')
+    expect(ctx.client.projects[0]!.version).toBe(2)
+  })
+
+  it('realtime tanpa perubahan lokal: diterapkan langsung', async () => {
+    const { client, local, engine } = setup(makeState('Novel', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    const projectId = client.projects[0]!.id
+    client.simulateRemotePush(projectId, makeState('Novel', 900, 3))
+    await settle()
+    expect(local.state.completed).toHaveLength(3)
+    expect(engine.getSnapshot().status).toBe('synced')
+  })
+
+  it('realtime bertabrakan dengan perubahan lokal: salinan konflik dibuat', async () => {
+    const { client, local, engine } = setup(makeState('Novel', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    const projectId = client.projects[0]!.id
+    // Lokal berubah tetapi belum terdorong (debounce belum jalan).
+    local.state = makeState('Novel', 300, 2)
+    engine.notifyLocalChange()
+    client.simulateRemotePush(projectId, makeState('Novel', 900, 3))
+    await settle()
+    const snapshot = engine.getSnapshot()
+    expect(snapshot.status).toBe('conflict')
+    expect(snapshot.notice).toContain('salinan konflik')
+    // Versi cloud menjadi aktif; versi lokal utuh sebagai proyek salinan.
+    expect(local.state.completed).toHaveLength(3)
+    const copy = client.projects.find((row) => row.title?.includes('salinan konflik'))
+    expect(copy).toBeDefined()
+    expect(copy!.document.project.outline[0]!.content.text.split(' ')).toHaveLength(300)
+  })
+
+  it('dorongan kalah versi: salinan konflik, cloud menang, tidak ada yang hilang', async () => {
+    const { client, local, engine } = setup(makeState('Novel', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    const projectId = client.projects[0]!.id
+    // Perangkat lain mendorong tanpa event realtime sampai ke sini.
+    const row = client.projects[0]!
+    row.document = makeState('Novel', 900, 3)
+    row.version += 1
+    local.state = makeState('Novel', 300, 2)
+    engine.notifyLocalChange()
+    await engine.flushPush()
+    expect(engine.getSnapshot().notice).toContain('salinan konflik')
+    expect(local.state.completed).toHaveLength(3)
+    const copy = client.projects.find((item) => item.title?.includes('salinan konflik'))
+    expect(copy!.document.project.outline[0]!.content.text.split(' ')).toHaveLength(300)
+    expect(projectId).toBe(client.projects[0]!.id)
+  })
+
+  it('proyek lokal kosong tidak mengosongkan cloud diam-diam', async () => {
+    const { client, local, engine } = setup(makeState('Novel', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    local.state = createEmptyState()
+    engine.notifyLocalChange()
+    await engine.flushPush()
+    expect(engine.getSnapshot().pendingChoice).not.toBeNull()
+    expect(client.projects[0]!.document.project.projectTitle).toBe('Novel')
+  })
+
+  it('berpindah proyek dari daftar cloud', async () => {
+    const { client, local, engine } = setup(makeState('Novel A', 100, 2))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    const other = await client.createProject(USER.id, 'Novel B', makeState('Novel B', 500, 4))
+    await engine.switchProject(other.id)
+    expect(local.state.project.projectTitle).toBe('Novel B')
+    expect(engine.getSnapshot().activeProjectId).toBe(other.id)
+    expect(engine.getSnapshot().status).toBe('synced')
+  })
+
+  it('deteksi proyek kosong: satu logline saja sudah berisi', () => {
+    expect(isEmptyProject(createEmptyState())).toBe(true)
+    const state = createEmptyState()
+    state.project.logline = 'Satu kalimat saja.'
+    expect(isEmptyProject(state)).toBe(false)
+  })
+})

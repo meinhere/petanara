@@ -1,0 +1,738 @@
+import type { ProjectState } from '../types'
+import {
+  conflictCopyTitle,
+  documentHash,
+  documentsEqual,
+  isEmptyProject,
+  projectTitle,
+  summarizeCloudProject,
+  summarizeState,
+} from './document'
+import type {
+  CloudProject,
+  ConflictChoice,
+  LocalProjectAdapter,
+  SignUpResult,
+  SyncClient,
+  SyncMeta,
+  SyncMetaStorage,
+  SyncSnapshot,
+  SyncUser,
+} from './types'
+
+/** Riwayat versi yang dipertahankan per proyek di cloud. */
+export const HISTORY_KEEP = 50
+
+const META_KEY = 'petanara-sync-meta'
+
+export function localStorageMeta(): SyncMetaStorage {
+  return {
+    load() {
+      try {
+        const raw = localStorage.getItem(META_KEY)
+        if (!raw) return null
+        const parsed = JSON.parse(raw) as Partial<SyncMeta>
+        if (
+          typeof parsed.userId !== 'string' ||
+          typeof parsed.projectId !== 'string' ||
+          typeof parsed.version !== 'number' ||
+          typeof parsed.lastSyncedHash !== 'string'
+        ) {
+          return null
+        }
+        return {
+          userId: parsed.userId,
+          projectId: parsed.projectId,
+          version: parsed.version,
+          lastSyncedHash: parsed.lastSyncedHash,
+          lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
+        }
+      } catch {
+        return null
+      }
+    },
+    save(meta) {
+      try {
+        if (meta) localStorage.setItem(META_KEY, JSON.stringify(meta))
+        else localStorage.removeItem(META_KEY)
+      } catch {
+        // Meta hilang hanya berarti rekonsiliasi berikutnya lebih hati-hati
+        // (pilihan konflik), bukan data hilang.
+      }
+    },
+  }
+}
+
+export interface SyncEngineOptions {
+  /** Null berarti env Supabase kosong: fitur akun nonaktif rapi. */
+  client: SyncClient | null
+  local: LocalProjectAdapter
+  metaStorage?: SyncMetaStorage
+  isOnline?: () => boolean
+  debounceMs?: number
+  now?: () => Date
+}
+
+function isNetworkError(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  const message = error instanceof Error ? error.message.toLowerCase() : ''
+  return (
+    message.includes('fetch') ||
+    message.includes('network') ||
+    message.includes('offline') ||
+    message.includes('failed to load')
+  )
+}
+
+function friendlyError(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  if (/invalid login credentials/i.test(message)) {
+    return 'Email atau kata sandi tidak cocok. Periksa lagi, atau daftar bila belum punya akun.'
+  }
+  if (/email not confirmed/i.test(message)) {
+    return 'Email belum dikonfirmasi. Buka tautan konfirmasi di emailmu, lalu masuk lagi.'
+  }
+  if (/already registered|already been registered/i.test(message)) {
+    return 'Email ini sudah terdaftar. Langsung masuk saja dengan kata sandimu.'
+  }
+  if (/password/i.test(message) && /least|short|weak/i.test(message)) {
+    return 'Kata sandi terlalu pendek. Pakai minimal 6 karakter.'
+  }
+  if (isNetworkError(error)) {
+    return 'Tidak bisa menjangkau server sinkronisasi. Perubahanmu aman tersimpan di perangkat ini.'
+  }
+  return message || 'Sinkronisasi gagal. Perubahanmu aman tersimpan di perangkat ini.'
+}
+
+/**
+ * Mesin sinkronisasi local-first PetaNara.
+ *
+ * Prinsip yang tidak boleh dilanggar:
+ * 1. Lokal selalu ditulis dulu (IndexedDB lewat adapter); cloud menyusul.
+ * 2. Tidak ada penimpaan diam-diam: tabrakan antarperangkat menghasilkan
+ *    pilihan pengguna atau salinan konflik, tidak pernah data hilang.
+ * 3. Dokumen yang sedang antre offline adalah dokumen lokal itu sendiri —
+ *    flag pendingPush + meta cukup, tidak ada antrean salinan terpisah
+ *    yang bisa basi.
+ *
+ * Semua operasi async diserialkan lewat satu rantai promise agar
+ * rekonsiliasi, dorongan, dan event realtime tidak saling menyela.
+ */
+export class SyncEngine {
+  private readonly client: SyncClient | null
+  private readonly local: LocalProjectAdapter
+  private readonly metaStorage: SyncMetaStorage
+  private readonly isOnline: () => boolean
+  private readonly debounceMs: number
+  private readonly now: () => Date
+
+  private snapshot: SyncSnapshot
+  private readonly listeners = new Set<() => void>()
+  private meta: SyncMeta | null = null
+  private cloudCache: CloudProject[] = []
+  private pendingCloudId: string | null = null
+  private chain: Promise<void> = Promise.resolve()
+  private pushTimer: ReturnType<typeof setTimeout> | null = null
+  private unsubscribeAuth: (() => void) | null = null
+  private unsubscribeRealtime: (() => void) | null = null
+  private initialized = false
+
+  constructor(options: SyncEngineOptions) {
+    this.client = options.client
+    this.local = options.local
+    this.metaStorage = options.metaStorage ?? localStorageMeta()
+    this.isOnline =
+      options.isOnline ??
+      (() => typeof navigator === 'undefined' || navigator.onLine !== false)
+    this.debounceMs = options.debounceMs ?? 1500
+    this.now = options.now ?? (() => new Date())
+    this.snapshot = {
+      status: this.client ? 'signed-out' : 'disabled',
+      user: null,
+      lastSyncedAt: null,
+      pendingPush: false,
+      pendingChoice: null,
+      notice: null,
+      errorMessage: null,
+      projects: [],
+      activeProjectId: null,
+    }
+  }
+
+  getSnapshot(): SyncSnapshot {
+    return this.snapshot
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private emit(patch: Partial<SyncSnapshot>) {
+    this.snapshot = { ...this.snapshot, ...patch }
+    for (const listener of this.listeners) listener()
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const run = this.chain.then(task, task)
+    // Rantai tidak boleh putus oleh satu kegagalan; error ditangani di tugas.
+    this.chain = run.catch(() => undefined)
+    return run
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized || !this.client) return
+    this.initialized = true
+    const client = this.client
+    this.unsubscribeAuth = client.onAuthChange((user) => {
+      void this.handleAuthChange(user)
+    })
+    try {
+      const user = await client.getCurrentUser()
+      await this.handleAuthChange(user)
+    } catch (error) {
+      this.emit({ status: 'error', errorMessage: friendlyError(error) })
+    }
+  }
+
+  dispose() {
+    this.unsubscribeAuth?.()
+    this.unsubscribeRealtime?.()
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+  }
+
+  private async handleAuthChange(user: SyncUser | null): Promise<void> {
+    const current = this.snapshot.user
+    if (user && current && user.id === current.id) return // refresh token dsb.
+    if (!user) {
+      if (current) this.handleSignedOut()
+      return
+    }
+    this.emit({ user, status: 'syncing', errorMessage: null })
+    this.startRealtime(user)
+    await this.enqueue(() => this.reconcile(user))
+  }
+
+  private handleSignedOut() {
+    this.unsubscribeRealtime?.()
+    this.unsubscribeRealtime = null
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    this.meta = null
+    this.cloudCache = []
+    this.pendingCloudId = null
+    this.emit({
+      status: 'signed-out',
+      user: null,
+      pendingPush: false,
+      pendingChoice: null,
+      projects: [],
+      activeProjectId: null,
+      errorMessage: null,
+    })
+  }
+
+  private startRealtime(user: SyncUser) {
+    if (!this.client) return
+    this.unsubscribeRealtime?.()
+    this.unsubscribeRealtime = this.client.subscribeProjects(user.id, (row) => {
+      void this.enqueue(() => this.handleRealtimeRow(row))
+    })
+  }
+
+  async signIn(email: string, password: string): Promise<void> {
+    if (!this.client) throw new Error('Fitur akun belum aktif di situs ini.')
+    const user = await this.client.signIn(email, password)
+    await this.handleAuthChange(user)
+  }
+
+  async signUp(email: string, password: string): Promise<SignUpResult> {
+    if (!this.client) throw new Error('Fitur akun belum aktif di situs ini.')
+    const result = await this.client.signUp(email, password)
+    if (!result.needsEmailConfirmation) {
+      const user = await this.client.getCurrentUser()
+      if (user) await this.handleAuthChange(user)
+    }
+    return result
+  }
+
+  async signOut(): Promise<void> {
+    if (!this.client) return
+    // Dorong perubahan terakhir sebelum keluar bila masih bisa, agar
+    // perangkat lain tidak tertinggal; kegagalan tidak menghalangi keluar.
+    if (this.snapshot.pendingPush && this.isOnline()) {
+      await this.enqueue(() => this.pushNow()).catch(() => undefined)
+    }
+    await this.client.signOut()
+    this.handleSignedOut()
+  }
+
+  dismissNotice() {
+    this.emit({
+      notice: null,
+      status:
+        this.snapshot.status === 'conflict' && !this.snapshot.pendingChoice
+          ? 'synced'
+          : this.snapshot.status,
+    })
+  }
+
+  /**
+   * Dipanggil wiring aplikasi setiap dokumen lokal berubah. Perubahan
+   * yang berasal dari penerapan dokumen cloud dikenali lewat hash yang
+   * sama dengan meta, jadi tidak memantul balik menjadi dorongan.
+   */
+  notifyLocalChange() {
+    const { user, pendingChoice } = this.snapshot
+    if (!this.client || !user || pendingChoice) return
+    const hash = documentHash(this.local.getState())
+    if (this.meta && hash === this.meta.lastSyncedHash) {
+      if (this.snapshot.pendingPush) this.emit({ pendingPush: false })
+      return
+    }
+    this.emit({
+      pendingPush: true,
+      status: this.isOnline() ? 'syncing' : 'offline',
+    })
+    this.schedulePush()
+  }
+
+  private schedulePush() {
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    this.pushTimer = setTimeout(() => {
+      void this.enqueue(() => this.pushNow())
+    }, this.debounceMs)
+  }
+
+  /** Dorong sekarang (mis. koneksi kembali online atau tab akan ditutup). */
+  flushPush(): Promise<void> {
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    return this.enqueue(() => this.pushNow())
+  }
+
+  setOnline(online: boolean) {
+    if (!this.snapshot.user) return
+    if (online) {
+      if (this.snapshot.pendingPush) void this.flushPush()
+    } else if (this.snapshot.pendingPush) {
+      this.emit({ status: 'offline' })
+    }
+  }
+
+  private refreshSummaries() {
+    const sorted = [...this.cloudCache].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    )
+    this.emit({ projects: sorted.map(summarizeCloudProject) })
+  }
+
+  private setMeta(meta: SyncMeta | null) {
+    this.meta = meta
+    this.metaStorage.save(meta)
+    this.emit({
+      activeProjectId: meta?.projectId ?? null,
+      lastSyncedAt: meta?.lastSyncedAt ?? this.snapshot.lastSyncedAt,
+    })
+  }
+
+  private markSynced(row: CloudProject, hash: string) {
+    this.setMeta({
+      userId: row.ownerId,
+      projectId: row.id,
+      version: row.version,
+      lastSyncedHash: hash,
+      lastSyncedAt: this.now().toISOString(),
+    })
+    this.emit({ status: 'synced', pendingPush: false, errorMessage: null })
+  }
+
+  /** Terapkan dokumen cloud ke lokal; meta dipasang dulu agar tidak memantul. */
+  private async applyCloudRow(row: CloudProject) {
+    // Dorongan terjadwal untuk dokumen lama tidak relevan lagi dan
+    // tidak boleh menimpa status konflik/tersinkron sesudahnya.
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    const hash = documentHash(row.document)
+    this.meta = {
+      userId: row.ownerId,
+      projectId: row.id,
+      version: row.version,
+      lastSyncedHash: hash,
+      lastSyncedAt: this.now().toISOString(),
+    }
+    await this.local.applyState(row.document)
+    this.setMeta(this.meta)
+    this.emit({ status: 'synced', pendingPush: false, errorMessage: null })
+  }
+
+  /**
+   * Rekonsiliasi saat masuk: tentukan hubungan proyek lokal dan cloud
+   * tanpa menimpa apa pun secara diam-diam.
+   */
+  private async reconcile(user: SyncUser): Promise<void> {
+    if (!this.client) return
+    this.emit({ status: 'syncing', errorMessage: null })
+    try {
+      this.cloudCache = await this.client.listProjects(user.id)
+      this.refreshSummaries()
+      const localState = this.local.getState()
+      const localHash = documentHash(localState)
+      const storedMeta = this.metaStorage.load()
+      const meta =
+        storedMeta && storedMeta.userId === user.id ? storedMeta : null
+      const metaRow = meta
+        ? this.cloudCache.find((row) => row.id === meta.projectId)
+        : undefined
+
+      if (meta && metaRow) {
+        // Perangkat ini sudah pernah tersinkron ke proyek tersebut.
+        this.meta = meta
+        this.emit({
+          activeProjectId: meta.projectId,
+          lastSyncedAt: meta.lastSyncedAt,
+        })
+        const localDirty = localHash !== meta.lastSyncedHash
+        if (!localDirty) {
+          if (metaRow.version > meta.version) {
+            await this.applyCloudRow(metaRow)
+          } else {
+            this.emit({ status: 'synced', pendingPush: false })
+          }
+          return
+        }
+        if (metaRow.version === meta.version) {
+          // Hanya lokal yang berubah sejak sinkron terakhir: dorong.
+          this.emit({ pendingPush: true })
+          await this.pushNow()
+          return
+        }
+        // Keduanya berubah sejak titik temu terakhir: pengguna memilih.
+        this.raiseChoice(localState, metaRow)
+        return
+      }
+
+      // Belum pernah tersinkron di perangkat ini (atau proyek cloud-nya hilang).
+      if (this.cloudCache.length === 0) {
+        if (isEmptyProject(localState)) {
+          // Belum ada apa-apa di mana pun; baris cloud dibuat saat
+          // pengguna mulai menulis, bukan proyek kosong yang menghalangi
+          // perangkat lain yang berisi.
+          this.emit({ status: 'synced', pendingPush: false })
+          return
+        }
+        // Kasus laptop Sabil: proyek lokal berisi diunggah apa adanya.
+        const row = await this.client.createProject(
+          user.id,
+          projectTitle(localState),
+          localState,
+        )
+        this.cloudCache = [row]
+        this.refreshSummaries()
+        this.markSynced(row, localHash)
+        return
+      }
+
+      const latest = [...this.cloudCache].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      )[0]!
+      if (isEmptyProject(localState)) {
+        // Kasus HP Sabil: perangkat kosong menerima proyek cloud.
+        await this.applyCloudRow(latest)
+        return
+      }
+      if (documentsEqual(localState, latest.document)) {
+        this.markSynced(latest, localHash)
+        return
+      }
+      this.raiseChoice(localState, latest)
+    } catch (error) {
+      this.emit({
+        status: this.isOnline() && !isNetworkError(error) ? 'error' : 'offline',
+        errorMessage: friendlyError(error),
+        pendingPush: true,
+      })
+    }
+  }
+
+  private raiseChoice(localState: ProjectState, cloudRow: CloudProject) {
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    this.pendingCloudId = cloudRow.id
+    this.emit({
+      status: 'conflict',
+      pendingPush: true,
+      pendingChoice: {
+        local: summarizeState(localState, localState.updatedAt),
+        cloud: summarizeCloudProject(cloudRow),
+      },
+    })
+  }
+
+  async resolveChoice(choice: ConflictChoice): Promise<void> {
+    await this.enqueue(async () => {
+      const user = this.snapshot.user
+      if (!this.client || !user || !this.pendingCloudId) return
+      const cloudRow = this.cloudCache.find((row) => row.id === this.pendingCloudId)
+      if (!cloudRow) return
+      const localState = this.local.getState()
+      this.emit({ status: 'syncing', errorMessage: null })
+      try {
+        if (choice === 'cloud') {
+          // Versi perangkat ini tetap disimpan di riwayat versi cloud
+          // sebelum lokal diganti, agar pilihan ini bisa dibatalkan.
+          await this.client.insertVersion(
+            cloudRow.id,
+            user.id,
+            cloudRow.version,
+            localState,
+          )
+          this.pendingCloudId = null
+          this.emit({ pendingChoice: null })
+          await this.applyCloudRow(cloudRow)
+          await this.pruneQuietly(cloudRow.id)
+          return
+        }
+        if (choice === 'local') {
+          await this.client.insertVersion(
+            cloudRow.id,
+            user.id,
+            cloudRow.version,
+            cloudRow.document,
+          )
+          const updated = await this.client.updateProject(
+            cloudRow.id,
+            cloudRow.version,
+            projectTitle(localState),
+            localState,
+          )
+          if (!updated) {
+            // Cloud berubah lagi di tengah pilihan: tampilkan pilihan segar.
+            this.cloudCache = await this.client.listProjects(user.id)
+            this.refreshSummaries()
+            const fresh = this.cloudCache.find((row) => row.id === cloudRow.id)
+            if (fresh) this.raiseChoice(this.local.getState(), fresh)
+            return
+          }
+          this.replaceCacheRow(updated)
+          this.pendingCloudId = null
+          this.emit({ pendingChoice: null })
+          this.markSynced(updated, documentHash(localState))
+          await this.pruneQuietly(updated.id)
+          return
+        }
+        // both: versi perangkat ini menjadi proyek cloud terpisah dan
+        // tetap aktif di sini; versi cloud lama bisa dipilih dari daftar.
+        const created = await this.client.createProject(
+          user.id,
+          projectTitle(localState),
+          localState,
+        )
+        this.cloudCache = [...this.cloudCache, created]
+        this.refreshSummaries()
+        this.pendingCloudId = null
+        this.emit({
+          pendingChoice: null,
+          notice:
+            'Kedua versi tersimpan sebagai proyek terpisah. Kamu bisa berpindah proyek dari panel akun.',
+        })
+        this.markSynced(created, documentHash(localState))
+      } catch (error) {
+        this.emit({
+          status: this.isOnline() && !isNetworkError(error) ? 'conflict' : 'offline',
+          errorMessage: friendlyError(error),
+        })
+      }
+    })
+  }
+
+  private replaceCacheRow(row: CloudProject) {
+    const index = this.cloudCache.findIndex((item) => item.id === row.id)
+    if (index >= 0) this.cloudCache[index] = row
+    else this.cloudCache.push(row)
+    this.refreshSummaries()
+  }
+
+  private async pruneQuietly(projectId: string) {
+    try {
+      await this.client?.pruneVersions(projectId, HISTORY_KEEP)
+    } catch {
+      // Riwayat yang belum terpangkas bukan kegagalan sinkronisasi.
+    }
+  }
+
+  private async pushNow(): Promise<void> {
+    const user = this.snapshot.user
+    if (!this.client || !user || this.snapshot.pendingChoice) return
+    const localState = this.local.getState()
+    const localHash = documentHash(localState)
+    if (this.meta && localHash === this.meta.lastSyncedHash) {
+      this.emit({ pendingPush: false, status: 'synced' })
+      return
+    }
+    if (!this.isOnline()) {
+      this.emit({ pendingPush: true, status: 'offline' })
+      return
+    }
+    this.emit({ status: 'syncing', pendingPush: true, errorMessage: null })
+    try {
+      if (!this.meta) {
+        if (isEmptyProject(localState)) {
+          this.emit({ pendingPush: false, status: 'synced' })
+          return
+        }
+        const row = await this.client.createProject(
+          user.id,
+          projectTitle(localState),
+          localState,
+        )
+        this.cloudCache = [...this.cloudCache, row]
+        this.refreshSummaries()
+        this.markSynced(row, localHash)
+        return
+      }
+
+      // Ambil keadaan cloud segar agar riwayat versi dan kunci
+      // optimistis memakai versi yang benar-benar ada di server.
+      this.cloudCache = await this.client.listProjects(user.id)
+      this.refreshSummaries()
+      const cloudRow = this.cloudCache.find((row) => row.id === this.meta!.projectId)
+      if (!cloudRow) {
+        // Proyek cloud terhapus dari perangkat lain: unggah ulang lokal
+        // sebagai proyek baru, jangan menghilang.
+        const row = await this.client.createProject(
+          user.id,
+          projectTitle(localState),
+          localState,
+        )
+        this.cloudCache = [...this.cloudCache, row]
+        this.refreshSummaries()
+        this.markSynced(row, localHash)
+        return
+      }
+
+      if (isEmptyProject(localState) && !isEmptyProject(cloudRow.document)) {
+        // Reset demo / proyek kosong tidak boleh mengosongkan cloud
+        // diam-diam; pengguna yang memutuskan.
+        this.raiseChoice(localState, cloudRow)
+        return
+      }
+
+      await this.client.insertVersion(
+        cloudRow.id,
+        user.id,
+        cloudRow.version,
+        cloudRow.document,
+      )
+      const updated = await this.client.updateProject(
+        cloudRow.id,
+        this.meta.version,
+        projectTitle(localState),
+        localState,
+      )
+      if (!updated) {
+        await this.handlePushConflict(user)
+        return
+      }
+      this.replaceCacheRow(updated)
+      this.markSynced(updated, localHash)
+      await this.pruneQuietly(updated.id)
+    } catch (error) {
+      const offline = !this.isOnline() || isNetworkError(error)
+      this.emit({
+        pendingPush: true,
+        status: offline ? 'offline' : 'error',
+        errorMessage: friendlyError(error),
+      })
+    }
+  }
+
+  /**
+   * Dorongan kalah dari perangkat lain: versi cloud menjadi yang aktif,
+   * versi lokal disimpan utuh sebagai proyek salinan konflik.
+   */
+  private async handlePushConflict(user: SyncUser): Promise<void> {
+    if (!this.client || !this.meta) return
+    this.cloudCache = await this.client.listProjects(user.id)
+    this.refreshSummaries()
+    const cloudRow = this.cloudCache.find((row) => row.id === this.meta!.projectId)
+    if (!cloudRow) return
+    await this.saveConflictCopy(user, cloudRow)
+  }
+
+  private async saveConflictCopy(user: SyncUser, cloudRow: CloudProject) {
+    if (!this.client) return
+    const localState = this.local.getState()
+    const title = conflictCopyTitle(localState, this.now())
+    const copy = await this.client.createProject(user.id, title, localState)
+    this.cloudCache = [...this.cloudCache, copy]
+    this.refreshSummaries()
+    await this.applyCloudRow(cloudRow)
+    this.emit({
+      status: 'conflict',
+      notice: `Perangkat lain mengubah proyek ini saat kamu juga menulis. Versi perangkat ini tersimpan sebagai "${title}" dan bisa dibuka dari panel akun.`,
+    })
+  }
+
+  private async handleRealtimeRow(row: CloudProject): Promise<void> {
+    const user = this.snapshot.user
+    if (!user || row.ownerId !== user.id) return
+    this.replaceCacheRow(row)
+    if (!this.meta || row.id !== this.meta.projectId) return
+    if (row.version <= this.meta.version) return // gema dorongan sendiri
+    if (this.snapshot.pendingChoice) return
+    const localHash = documentHash(this.local.getState())
+    if (localHash === this.meta.lastSyncedHash) {
+      // Tidak ada perubahan lokal yang belum terdorong: terapkan langsung.
+      await this.applyCloudRow(row)
+      return
+    }
+    // Bertabrakan: lokal belum terdorong, cloud sudah berubah.
+    try {
+      await this.saveConflictCopy(user, row)
+    } catch (error) {
+      this.emit({
+        status: 'error',
+        errorMessage: friendlyError(error),
+        pendingPush: true,
+      })
+    }
+  }
+
+  /** Berpindah ke proyek cloud lain dari daftar sederhana di panel akun. */
+  async switchProject(projectId: string): Promise<void> {
+    await this.enqueue(async () => {
+      const user = this.snapshot.user
+      if (!this.client || !user) return
+      if (this.meta?.projectId === projectId) return
+      if (this.snapshot.pendingChoice) {
+        this.emit({
+          notice: 'Selesaikan dulu pilihan versi yang sedang menunggu, baru berpindah proyek.',
+        })
+        return
+      }
+      if (this.snapshot.pendingPush || !this.meta) {
+        await this.pushNow()
+        if (this.snapshot.pendingPush) {
+          this.emit({
+            notice:
+              'Perubahan di perangkat ini belum tersinkron, jadi proyek belum bisa diganti. Periksa koneksimu lalu coba lagi.',
+          })
+          return
+        }
+      }
+      try {
+        this.emit({ status: 'syncing', errorMessage: null })
+        this.cloudCache = await this.client.listProjects(user.id)
+        this.refreshSummaries()
+        const row = this.cloudCache.find((item) => item.id === projectId)
+        if (!row) {
+          this.emit({ status: 'error', errorMessage: 'Proyek itu tidak ditemukan di cloud.' })
+          return
+        }
+        await this.applyCloudRow(row)
+      } catch (error) {
+        this.emit({
+          status: this.isOnline() && !isNetworkError(error) ? 'error' : 'offline',
+          errorMessage: friendlyError(error),
+        })
+      }
+    })
+  }
+}
