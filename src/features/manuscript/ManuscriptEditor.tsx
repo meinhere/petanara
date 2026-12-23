@@ -699,7 +699,12 @@ function EditorNaraDock({ entry }: { entry: ManuscriptEntry | null }) {
 export default function ManuscriptEditor() {
   const data = useAppStore((state) => state.data)
   const loaded = useAppStore((state) => state.loaded)
+  const activeBookId = useAppStore((state) => state.activeBookId)
   const editorEntryId = useAppStore((state) => state.editorEntryId)
+  const editorWorkingEntry = useAppStore((state) => state.editorWorkingEntry)
+  const setEditorWorkingEntry = useAppStore(
+    (state) => state.setEditorWorkingEntry,
+  )
   const closeEditor = useAppStore((state) => state.closeEditor)
   const recordExport = useAppStore((state) => state.recordExport)
   const addOutlineChapter = useAppStore((state) => state.addOutlineChapter)
@@ -710,17 +715,81 @@ export default function ManuscriptEditor() {
   // Mobile: satu tampilan penuh pada satu waktu (Editor | Bab | Referensi)
   // lewat navigasi bawah; desktop mengabaikan tab ini (sidebar berdampingan).
   const [mobileTab, setMobileTab] = useState<'editor' | 'bab' | 'referensi'>('editor')
-  // Pilihan pengguna di dalam editor menang; tanpa pilihan, ikuti entri
-  // yang diminta saat editor dibuka (mis. "Tulis scene ini").
+  // Pilihan pengguna di dalam editor menang atas entri pembuka.
   const [pickedId, setSelectedId] = useState<string | null>(null)
-  const selectedId = pickedId ?? editorEntryId
+  // Entri pembuka dibekukan sekali saat editor pertama dimuat untuk
+  // buku ini. Sesudah beku, dokumen sinkron yang tiba belakangan
+  // (mis. menambah bab dari perangkat lain) tidak memindahkan
+  // penulis di tengah menulis.
+  const [openingId, setOpeningId] = useState<string | null>(null)
+  const [seenRequestId, setSeenRequestId] = useState<string | null>(null)
 
   const entries = useMemo(() => manuscriptEntries(data.project), [data.project])
+
+  // Urutan entri pembuka: permintaan eksplisit saat editor dibuka
+  // (mis. "Tulis scene ini") menang, lalu entri yang sedang
+  // dikerjakan dalam sesi yang sama (keluar-masuk editor tidak
+  // melompat), terakhir entri bab terakhir agar muat pertama per
+  // buku — termasuk sesudah reload dan beralih buku — langsung
+  // menuju bab terakhir tanpa scroll ke bawah lagi.
+  const openingCandidate = useMemo(() => {
+    if (!loaded || entries.length === 0) return null
+    if (
+      editorEntryId &&
+      entries.some((entry) => entry.entryId === editorEntryId)
+    ) {
+      return editorEntryId
+    }
+    if (
+      editorWorkingEntry &&
+      editorWorkingEntry.bookId === activeBookId &&
+      entries.some((entry) => entry.entryId === editorWorkingEntry.entryId)
+    ) {
+      return editorWorkingEntry.entryId
+    }
+    return entries[entries.length - 1]!.entryId
+  }, [loaded, entries, editorEntryId, editorWorkingEntry, activeBookId])
+
+  // Bekukan entri pembuka pada render pertama yang bisa
+  // menentukannya, sebelum cat pertama agar tidak ada lompatan.
+  if (openingId === null && openingCandidate !== null) {
+    setOpeningId(openingCandidate)
+  }
+
+  // Permintaan eksplisit baru selagi editor terbuka tetap dipenuhi;
+  // permintaan yang sama tidak merebut pilihan pengguna sesudahnya.
+  if (
+    editorEntryId &&
+    editorEntryId !== seenRequestId &&
+    entries.some((entry) => entry.entryId === editorEntryId)
+  ) {
+    setSeenRequestId(editorEntryId)
+    if (openingId !== null) {
+      setSelectedId(editorEntryId)
+      setMobileTab('editor')
+    }
+  }
+
+  const selectedId = pickedId ?? openingId ?? openingCandidate
   const selected =
-    entries.find((entry) => entry.entryId === selectedId) ?? entries[0] ?? null
+    entries.find((entry) => entry.entryId === selectedId) ??
+    // Entri terpilih hilang (bab dihapus/dokumen sinkron menggantinya):
+    // mendarat di bab terakhir yang tersisa, bukan kembali ke Bab 1.
+    entries[entries.length - 1] ??
+    null
+  const selectedEntryId = selected?.entryId ?? null
+
+  // Catat entri yang sedang ditampilkan sebagai entri kerja sesi
+  // ini. Sinkronisasi yang mengadopsi salinan cloud buku yang sama
+  // dengan id buku lokal baru ikut mengunci ulang catatannya ke
+  // buku aktif, tanpa memindahkan penulis dari babnya.
+  useEffect(() => {
+    if (selectedEntryId) setEditorWorkingEntry(selectedEntryId)
+  }, [selectedEntryId, activeBookId, setEditorWorkingEntry])
 
   const handleSelect = (entryId: string) => {
     setSelectedId(entryId)
+    setEditorWorkingEntry(entryId)
     // Memilih bab/scene (terutama dari tab Bab mobile) langsung
     // mengembalikan penulis ke area ketik.
     setMobileTab('editor')
@@ -730,13 +799,19 @@ export default function ManuscriptEditor() {
     // Bab bebas di editor menjadi bab outline baru (tampil juga di Menara Plot).
     const id = addOutlineChapter()
     setSelectedId(`chapter:${id}`)
+    setEditorWorkingEntry(`chapter:${id}`)
     setMobileTab('editor')
   }
 
   const handleRemoveChapter = () => {
     if (selected?.kind === 'chapter' && selected.chapter) {
+      const remaining = entries.filter(
+        (entry) => entry.babId !== selected.chapter!.id,
+      )
+      const next = remaining[remaining.length - 1] ?? null
       removeOutlineChapter(selected.chapter.id)
-      setSelectedId(null)
+      setSelectedId(next?.entryId ?? null)
+      setEditorWorkingEntry(next?.entryId ?? null)
     }
   }
 

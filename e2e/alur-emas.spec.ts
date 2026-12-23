@@ -223,6 +223,23 @@ test('alur emas 0/8 ke 8/8: tahap 3–8, editor, revisi, ekspor, dan perayaan', 
   await expect(page.getByRole('status', { name: /Scene ini 7 kata/ })).toBeVisible()
   await page.waitForTimeout(1600)
   await page.reload()
+  // Reload adalah muat pertama editor: langsung ke bab terakhir
+  // (Bab 2), lalu kembali ke scene Bab 1 untuk memeriksa teksnya.
+  await expect(
+    page.getByRole('heading', { name: /Bab 2 · Armada tiba/ }),
+  ).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) <= 1023) {
+    await page.getByRole('tab', { name: /Bab/ }).click()
+    await page
+      .locator('.editor-mobile-panel')
+      .getByRole('button', { name: /Kabut turun/ })
+      .click()
+  } else {
+    await page
+      .locator('.editor-list')
+      .getByRole('button', { name: /Kabut turun/ })
+      .click()
+  }
   await expect(page.getByRole('heading', { name: /Bab 1 ·/ })).toBeVisible()
   await expect(page.locator('.manuscript-prose')).toContainText(
     'Kabut turun ke dermaga sebelum fajar menyingsing.',

@@ -3,7 +3,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 /**
  * Panel bab editor: membuka panel (tab Bab mobile / sidebar desktop)
  * langsung menuju bab aktif, bukan kembali ke atas daftar.
- * Buku uji 24 bab, bab aktif Bab 18 yang jauh di bawah.
+ * Buku uji 24 bab; muat pertama editor langsung ke bab terakhir
+ * (Bab 24), lalu bab aktif Bab 18 yang jauh di bawah dipilih.
  */
 
 async function seedBook(page: Page) {
@@ -66,10 +67,11 @@ async function seedBook(page: Page) {
     localStorage.setItem('petanara-mode', '2d')
   })
   // Muat ulang agar data semaian terbaca, lalu masuk rute editor.
+  // Muat pertama editor langsung menuju bab terakhir (Bab 24).
   await page.reload()
   await page.goto('/#editor')
   await expect(
-    page.getByRole('heading', { name: /Bab 1 · Judul 1/ }),
+    page.getByRole('heading', { name: /Bab 24 · Judul 24/ }),
   ).toBeVisible()
 }
 
@@ -147,6 +149,55 @@ test('panel bab langsung menuju bab aktif saat dibuka lagi', async ({
       path: 'verification/editor-panel-bab-desktop.png',
     })
   }
+})
+
+test('editor pertama dimuat ke bab terakhir; sesi sama tetap di bab pilihan; reload kembali ke bab terakhir', async ({
+  page,
+}, testInfo) => {
+  await seedBook(page)
+  const isMobile = testInfo.project.name === 'mobile'
+
+  // Bab terakhir aktif dan terlihat di panel tanpa scroll manual.
+  if (isMobile) {
+    await page.screenshot({
+      path: 'verification/editor-bab-terakhir-mobile.png',
+    })
+    await page.getByRole('tab', { name: /Bab/ }).click()
+    const panel = page.locator('.editor-mobile-panel')
+    const active = await expectActiveEntryVisible(panel)
+    await expect(active).toContainText('Judul 24')
+    // Penulis memilih Bab 3 untuk dikerjakan.
+    await panel.getByRole('button', { name: /Judul 3/ }).click()
+  } else {
+    const sidebar = page.locator('.editor-list')
+    const active = await expectActiveEntryVisible(sidebar)
+    await expect(active).toContainText('Judul 24')
+    await page.screenshot({
+      path: 'verification/editor-bab-terakhir-desktop.png',
+    })
+    await sidebar.getByRole('button', { name: /Judul 3/ }).click()
+  }
+  await expect(
+    page.getByRole('heading', { name: /Bab 3 · Judul 3/ }),
+  ).toBeVisible()
+
+  // Keluar ke peta lalu masuk editor lagi dalam sesi yang sama:
+  // tetap Bab 3, tidak melompat ke bab terakhir.
+  await page.getByRole('button', { name: 'Kembali ke peta' }).click()
+  const menuButton = page.getByRole('button', { name: 'Menu utama' })
+  if (await menuButton.isVisible().catch(() => false)) {
+    await menuButton.click()
+  }
+  await page.getByRole('button', { name: 'Editor naskah' }).first().click()
+  await expect(
+    page.getByRole('heading', { name: /Bab 3 · Judul 3/ }),
+  ).toBeVisible()
+
+  // Reload adalah muat pertama lagi: kembali ke bab terakhir.
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: /Bab 24 · Judul 24/ }),
+  ).toBeVisible()
 })
 
 test('drawer Nara: body terkunci, tinggi stabil saat isi digulir', async ({

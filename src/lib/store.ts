@@ -111,7 +111,16 @@ interface AppStore {
   selectedStageId: StageId
   panelOpen: boolean
   editorOpen: boolean
+  /** Entri yang diminta eksplisit saat editor dibuka ("Tulis scene ini"). */
   editorEntryId: string | null
+  /**
+   * Entri yang sedang dikerjakan penulis dalam sesi halaman ini.
+   * Reload dan beralih buku mengosongkannya, sehingga editor pertama
+   * dimuat membuka bab terakhir; keluar-masuk editor dalam sesi yang
+   * sama kembali ke entri ini dan tidak melompat dari bab yang
+   * sedang dikerjakan.
+   */
+  editorWorkingEntry: { bookId: string | null; entryId: string } | null
   readerOpen: boolean
   printOpen: boolean
   storyGraphOpen: boolean
@@ -162,6 +171,8 @@ interface AppStore {
   updateEntryContent: (entryId: string, content: ManuscriptContent) => void
   openEditor: (entryId?: string) => void
   closeEditor: () => void
+  /** Catat entri yang sedang dikerjakan untuk sesi halaman ini. */
+  setEditorWorkingEntry: (entryId: string | null) => void
   openReader: () => void
   closeReader: () => void
   openPrint: () => void
@@ -350,6 +361,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   editorOpen:
     typeof window !== 'undefined' && window.location.hash === '#editor',
   editorEntryId: null,
+  editorWorkingEntry: null,
   readerOpen:
     typeof window !== 'undefined' && window.location.hash === '#baca',
   printOpen:
@@ -723,13 +735,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
   openEditor: (entryId) => {
     set({
       editorOpen: true,
-      editorEntryId: entryId ?? get().editorEntryId,
+      // Hanya permintaan eksplisit yang mengisi editorEntryId.
+      // Membuka editor tanpa argumen tidak menghidupkan lagi
+      // permintaan lama: editor memakai entri sesi ini, atau bab
+      // terakhir pada muat pertama per buku.
+      editorEntryId: entryId ?? null,
       readerOpen: false,
       printOpen: false,
       storyGraphOpen: false,
       panelOpen: false,
     })
     replaceHash('#editor')
+  },
+
+  setEditorWorkingEntry: (entryId) => {
+    set({
+      editorWorkingEntry: entryId
+        ? { bookId: get().activeBookId, entryId }
+        : null,
+    })
   },
 
   closeEditor: () => {
@@ -900,6 +924,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       panelOpen: false,
       editorOpen: false,
       editorEntryId: null,
+      // Buku berganti: muat pertama editor membuka bab terakhir buku ini.
+      editorWorkingEntry: null,
       readerOpen: false,
       printOpen: false,
       started: false,
@@ -927,6 +953,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       panelOpen: false,
       editorOpen: false,
       editorEntryId: null,
+      // Buku berganti: muat pertama editor membuka bab terakhir buku ini.
+      editorWorkingEntry: null,
       readerOpen: false,
       printOpen: false,
       started: entry.state.completed.length > 0,
@@ -982,6 +1010,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       panelOpen: false,
       editorOpen: false,
       editorEntryId: null,
+      // Buku berganti: muat pertama editor membuka bab terakhir buku ini.
+      editorWorkingEntry: null,
       readerOpen: false,
       printOpen: false,
       started: entry.state.completed.length > 0,

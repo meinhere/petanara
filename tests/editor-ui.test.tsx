@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import ManuscriptEditor from '../src/features/manuscript/ManuscriptEditor'
 import { useAppStore } from '../src/lib/store'
 import { createEmptyState } from '../src/lib/types'
@@ -42,7 +42,34 @@ function seedProject() {
     },
   ]
   state.completed = ['dermaga-premis', 'gunung-dunia', 'kota-karakter', 'menara-plot', 'hutan-scene']
-  useAppStore.setState({ loaded: true, data: state, editorEntryId: 'scene:s1' })
+  useAppStore.setState({
+    loaded: true,
+    data: state,
+    activeBookId: null,
+    editorEntryId: 'scene:s1',
+    editorWorkingEntry: null,
+  })
+}
+
+/** Buku berbab banyak tanpa scene; editor belum pernah dibuka sesi ini. */
+function seedChapters(count: number, bookId: string | null, prefix = 'Judul') {
+  const state = createEmptyState()
+  state.project.manuscript = { targetBab1Kata: 1000 }
+  state.project.outline = Array.from({ length: count }, (_, index) => ({
+    id: `bab${index + 1}`,
+    judul: `${prefix} ${index + 1}`,
+    isi: '',
+    content: { doc: null, text: `Isi bab ${index + 1}.` },
+  }))
+  state.project.scenes = []
+  useAppStore.setState({
+    loaded: true,
+    data: state,
+    activeBookId: bookId,
+    editorEntryId: null,
+    editorWorkingEntry: null,
+  })
+  return state
 }
 
 // jsdom tidak menyediakan geometri layout yang dibutuhkan ProseMirror
@@ -190,7 +217,9 @@ describe('UI editor naskah', () => {
     useAppStore.setState({
       loaded: true,
       data: state,
+      activeBookId: null,
       editorEntryId: 'chapter:bab18',
+      editorWorkingEntry: null,
     })
 
     // Geometri panel 600px, entri aktif 1.200px dari atas wadah gulir.
@@ -278,6 +307,129 @@ describe('UI editor naskah', () => {
         height: 0,
         toJSON: () => ({}),
       }) as DOMRect
+  })
+
+  it('muat pertama langsung ke bab terakhir; sesi yang sama menghormati pilihan; reload kembali ke bab terakhir', () => {
+    seedChapters(12, 'buku-a')
+    const first = render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 12 · Judul 12/ }),
+    ).toBeInTheDocument()
+    const sidebar = within(screen.getByLabelText('Panel bab dan referensi'))
+    expect(sidebar.getByRole('button', { name: 'Judul 123 kata' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+
+    // Penulis memilih Bab 3, keluar, lalu masuk lagi dalam sesi yang
+    // sama: tetap Bab 3, tidak melompat ke bab terakhir.
+    fireEvent.click(sidebar.getByRole('button', { name: 'Judul 33 kata' }))
+    expect(
+      screen.getByRole('heading', { name: /Bab 3 · Judul 3/ }),
+    ).toBeInTheDocument()
+    first.unmount()
+    const second = render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 3 · Judul 3/ }),
+    ).toBeInTheDocument()
+    second.unmount()
+
+    // Reload mengosongkan ingatan sesi: kembali ke bab terakhir.
+    useAppStore.setState({ editorEntryId: null, editorWorkingEntry: null })
+    render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 12 · Judul 12/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('beralih buku membuka bab terakhir buku itu', () => {
+    seedChapters(10, 'buku-a')
+    const first = render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 10 · Judul 10/ }),
+    ).toBeInTheDocument()
+    const sidebar = within(screen.getByLabelText('Panel bab dan referensi'))
+    fireEvent.click(sidebar.getByRole('button', { name: 'Judul 43 kata' }))
+    expect(
+      screen.getByRole('heading', { name: /Bab 4 · Judul 4/ }),
+    ).toBeInTheDocument()
+    first.unmount()
+
+    // switchBook mengganti data/buku aktif dan mengosongkan sesi editor.
+    seedChapters(5, 'buku-b', 'Buku B')
+    render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 5 · Buku B 5/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('dokumen sinkron yang menambah bab tidak memindahkan penulis', () => {
+    const state = seedChapters(10, 'buku-a')
+    render(<ManuscriptEditor />)
+    const sidebar = within(screen.getByLabelText('Panel bab dan referensi'))
+    fireEvent.click(sidebar.getByRole('button', { name: 'Judul 33 kata' }))
+    expect(
+      screen.getByRole('heading', { name: /Bab 3 · Judul 3/ }),
+    ).toBeInTheDocument()
+
+    // Bab 11 tiba dari perangkat lain selagi menulis Bab 3.
+    act(() => {
+      useAppStore.setState({
+        data: {
+          ...state,
+          project: {
+            ...state.project,
+            outline: [
+              ...state.project.outline,
+              {
+                id: 'bab11',
+                judul: 'Judul 11',
+                isi: '',
+                content: { doc: null, text: 'Isi bab 11.' },
+              },
+            ],
+          },
+        },
+      })
+    })
+    expect(
+      screen.getByRole('heading', { name: /Bab 3 · Judul 3/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('permintaan eksplisit menang atas entri sesi; satu bab dan buku kosong tetap normal', () => {
+    seedChapters(12, 'buku-a')
+    useAppStore.setState({
+      editorEntryId: 'chapter:bab2',
+      editorWorkingEntry: { bookId: 'buku-a', entryId: 'chapter:bab3' },
+    })
+    const explicit = render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 2 · Judul 2/ }),
+    ).toBeInTheDocument()
+    explicit.unmount()
+
+    // Satu bab: entri terakhirnya adalah scene terakhir bab itu.
+    seedProject()
+    useAppStore.setState({ editorEntryId: null, editorWorkingEntry: null })
+    const single = render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 1 · Hutan Abu/ }),
+    ).toBeInTheDocument()
+    single.unmount()
+
+    const empty = createEmptyState()
+    empty.project.outline = []
+    empty.project.scenes = []
+    useAppStore.setState({
+      loaded: true,
+      data: empty,
+      activeBookId: 'buku-kosong',
+      editorEntryId: null,
+      editorWorkingEntry: null,
+    })
+    render(<ManuscriptEditor />)
+    expect(screen.getByText('Naskahmu masih kosong')).toBeInTheDocument()
   })
 
   it('pemisah scene masuk ke teks naskah sebagai ***', async () => {
