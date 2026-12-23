@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { useAppStore } from '../store'
 import * as repository from '../repository'
 import type { ProjectState } from '../types'
+import type { BulkDeleteResult } from './cleanup'
 import { SyncEngine } from './engine'
 import { createSupabaseSyncClient, readSupabaseEnv } from './supabaseClient'
 import type { ConflictChoice, SignUpResult, SyncSnapshot } from './types'
@@ -19,6 +20,10 @@ interface SyncStore extends SyncSnapshot {
   resolveChoice: (choice: ConflictChoice) => Promise<void>
   switchProject: (projectId: string) => Promise<void>
   deleteProject: (projectId: string) => Promise<void>
+  deleteProjects: (
+    projectIds: string[],
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<BulkDeleteResult>
   dismissNotice: () => void
 }
 
@@ -61,6 +66,10 @@ export const useSyncStore = create<SyncStore>(() => ({
   deleteProject: async (projectId) => {
     const ready = await ensureEngine()
     await ready.deleteProject(projectId)
+  },
+  deleteProjects: async (projectIds, onProgress) => {
+    const ready = await ensureEngine()
+    return ready.deleteProjects(projectIds, onProgress)
   },
   dismissNotice: () => {
     engine?.dismissNotice()

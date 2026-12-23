@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useAppStore } from '../lib/store'
-import { useSyncStore } from '../lib/sync'
-import type { ProjectSummary } from '../lib/sync'
+import { planIdenticalCleanup, useSyncStore } from '../lib/sync'
+import type { BulkDeleteResult, ProjectSummary } from '../lib/sync'
 import { formatDateTime, syncStatusLabel } from '../lib/sync/status'
 import { CheckIcon, CloudIcon, UserIcon } from './icons'
 
@@ -149,11 +149,20 @@ function SignedInContent({
   const signOut = useSyncStore((state) => state.signOut)
   const switchProject = useSyncStore((state) => state.switchProject)
   const deleteProject = useSyncStore((state) => state.deleteProject)
+  const deleteProjects = useSyncStore((state) => state.deleteProjects)
   const books = useAppStore((state) => state.books)
   const [busy, setBusy] = useState(false)
   // Konfirmasi hapus dua langkah inline: id proyek yang sedang menunggu
   // kepastian. Proyek aktif tidak pernah mendapat tombol hapus.
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  // Pembersihan massal salinan identik: konfirmasi dua langkah,
+  // kemajuan per baris, dan hasil jujur (gagal tetap bisa diulang).
+  const [confirmingBulk, setConfirmingBulk] = useState(false)
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number
+    total: number
+  } | null>(null)
+  const [bulkResult, setBulkResult] = useState<BulkDeleteResult | null>(null)
 
   // Rak buku adalah daftar buku yang sebenarnya. Menu akun tidak
   // mengulang daftar itu: baris cloud yang sudah menempel ke buku di
@@ -173,6 +182,41 @@ function SignedInContent({
     linkedProjects.map((project) => project.documentHash),
   )
   const newestOtherId = otherProjects[0]?.id
+  // Hanya kelompok ber-hash dokumen sama persis di luar rak yang masuk
+  // pembersihan massal; satu salinan terbaru tiap kelompok disimpan.
+  const cleanupPlan = planIdenticalCleanup(projects, {
+    linkedIds,
+    activeProjectId,
+  })
+  const bulkRunning = bulkProgress !== null
+
+  const runBulkCleanup = () => {
+    const ids = cleanupPlan.remove.map((project) => project.id)
+    if (ids.length === 0) return
+    setConfirmingBulk(false)
+    setConfirmingId(null)
+    setBulkResult(null)
+    setBulkProgress({ done: 0, total: ids.length })
+    setBusy(true)
+    void deleteProjects(ids, (done, total) =>
+      setBulkProgress({ done, total }),
+    )
+      .then((result) => setBulkResult(result))
+      .catch(() =>
+        setBulkResult({
+          deletedIds: [],
+          failed: ids.map((id) => ({
+            id,
+            title: 'Salinan cloud',
+            message: 'Pembersihan gagal dijalankan.',
+          })),
+        }),
+      )
+      .finally(() => {
+        setBulkProgress(null)
+        setBusy(false)
+      })
+  }
 
   return (
     <div className="account-signed-in">
@@ -213,6 +257,66 @@ function SignedInContent({
                 memasukkannya ke rak, atau hapus bila ini duplikat lama.
                 Tidak ada yang terhapus otomatis.
               </p>
+              {bulkResult && !bulkRunning && (
+                <p className="account-info" role="status">
+                  Pembersihan selesai: {bulkResult.deletedIds.length}{' '}
+                  salinan terhapus
+                  {bulkResult.failed.length > 0
+                    ? `, ${bulkResult.failed.length} gagal dan tetap ada di daftar — tombol di bawah bisa mengulang untuk yang gagal.`
+                    : '.'}
+                </p>
+              )}
+              {bulkRunning ? (
+                <p className="account-note" role="status">
+                  Menghapus {bulkProgress.done} dari {bulkProgress.total}{' '}
+                  salinan identik…
+                </p>
+              ) : cleanupPlan.remove.length > 0 && !confirmingBulk ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-block"
+                  disabled={busy}
+                  onClick={() => {
+                    setBulkResult(null)
+                    setConfirmingBulk(true)
+                  }}
+                >
+                  Hapus salinan identik ({cleanupPlan.remove.length})
+                </button>
+              ) : null}
+              {confirmingBulk && !bulkRunning && (
+                <div
+                  className="account-project-confirm"
+                  role="group"
+                  aria-label="Konfirmasi hapus salinan identik"
+                >
+                  <p>
+                    Hapus {cleanupPlan.remove.length} salinan cloud yang
+                    isinya identik persis? Satu salinan terbaru dari tiap
+                    kelompok identik disimpan sebagai cadangan. Buku di
+                    rak, baris aktif, dan salinan ber-isi unik tidak
+                    tersentuh. Penghapusan ini tidak bisa dibatalkan.
+                  </p>
+                  <div className="account-project-confirm-actions">
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={busy}
+                      onClick={runBulkCleanup}
+                    >
+                      Ya, hapus {cleanupPlan.remove.length} salinan
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmingBulk(false)}
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
               {otherProjects.map((project) => {
                 const active = project.id === activeProjectId
                 const confirming = confirmingId === project.id

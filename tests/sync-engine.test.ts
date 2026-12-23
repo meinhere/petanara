@@ -576,6 +576,60 @@ describe('mesin sinkronisasi V2.0', () => {
     expect(engine.getSnapshot().notice).toContain('pilihan versi')
   })
 
+  it('hapus massal: kemajuan dilaporkan, satu gagal tidak menggagalkan sisanya, aktif dilindungi', async () => {
+    const localState = makeState('Pemburu Naga dan Pasangan Jiwa', 6502, 8)
+    const { client, engine } = setup(localState)
+    const copies: CloudProject[] = []
+    for (let i = 0; i < 3; i += 1) {
+      copies.push(
+        await client.createProject(
+          USER.id,
+          'Pemburu Naga (salinan konflik 23 Desember 2026)',
+          makeState('Pemburu Naga dan Pasangan Jiwa', 6502, 8),
+        ),
+      )
+    }
+    // Baris identik yang terbaru menjadi aktif perangkat ini.
+    const active = await client.createProject(
+      USER.id,
+      'Pemburu Naga dan Pasangan Jiwa',
+      makeState('Pemburu Naga dan Pasangan Jiwa', 6502, 8),
+    )
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    expect(engine.getSnapshot().activeProjectId).toBe(active.id)
+    const originalDelete = client.deleteProject.bind(client)
+    client.deleteProject = async (id: string) => {
+      if (id === copies[1]!.id) throw new Error('Jaringan terputus.')
+      return originalDelete(id)
+    }
+    const progress: [number, number][] = []
+    const result = await engine.deleteProjects(
+      [copies[0]!.id, copies[1]!.id, copies[2]!.id, active.id],
+      (done, total) => progress.push([done, total]),
+    )
+    expect(progress).toEqual([
+      [0, 4],
+      [1, 4],
+      [2, 4],
+      [3, 4],
+      [4, 4],
+    ])
+    expect(result.deletedIds).toEqual([copies[0]!.id, copies[2]!.id])
+    expect(result.failed.map((item) => item.id)).toEqual([
+      copies[1]!.id,
+      active.id,
+    ])
+    // Yang gagal dan yang aktif tetap ada; daftar ringkasan segar.
+    expect(client.projects.map((row) => row.id).sort()).toEqual(
+      [active.id, copies[1]!.id].sort(),
+    )
+    expect(engine.getSnapshot().projects).toHaveLength(2)
+    expect(engine.getSnapshot().notice).toContain('2 salinan terhapus')
+    expect(engine.getSnapshot().notice).toContain('2 gagal')
+  })
+
   it('deteksi proyek kosong: satu logline saja sudah berisi', () => {
     expect(isEmptyProject(createEmptyState())).toBe(true)
     const state = createEmptyState()

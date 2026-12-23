@@ -209,4 +209,132 @@ describe('panel akun terhubung ke rak buku', () => {
     await userEvent.click(screen.getByRole('button', { name: /buka rak buku/i }))
     expect(onOpenBookshelf).toHaveBeenCalled()
   })
+
+  it('pembersihan massal: konfirmasi menyebut jumlah, kemajuan tampil, terbaru disimpan', async () => {
+    let resolveBulk: (value: {
+      deletedIds: string[]
+      failed: never[]
+    }) => void = () => undefined
+    const deleteProjects = vi.fn(
+      (
+        ids: string[],
+        onProgress?: (done: number, total: number) => void,
+      ) =>
+        new Promise<{ deletedIds: string[]; failed: never[] }>(
+          (resolve) => {
+            onProgress?.(1, ids.length)
+            resolveBulk = resolve
+          },
+        ),
+    )
+    const copy = {
+      title: 'Pemburu Naga (salinan konflik 23 Desember 2026)',
+      wordCount: 6502,
+      completedStages: 8,
+      version: 1,
+      documentHash: 'hash-konflik',
+    }
+    useAppStore.setState({
+      books: [
+        {
+          id: 'buku-1',
+          title: 'Pemburu Naga dan Pasangan Jiwa',
+          wordCount: 11603,
+          completedStages: 8,
+          updatedAt: '2026-12-23T06:30:00.000Z',
+          cloudProjectId: 'cloud-rak',
+          active: true,
+          coverSpine: null,
+        },
+      ],
+    })
+    useSyncStore.setState({
+      status: 'synced',
+      user: { id: 'user-1', email: 'sabil@example.com' },
+      projects: [
+        {
+          id: 'cloud-rak',
+          version: 9,
+          documentHash: 'hash-rak',
+          title: 'Pemburu Naga dan Pasangan Jiwa',
+          wordCount: 11603,
+          completedStages: 8,
+          updatedAt: '2026-12-23T06:30:00.000Z',
+        },
+        { ...copy, id: 'salinan-terbaru', updatedAt: '2026-12-23T06:39:00.000Z' },
+        { ...copy, id: 'salinan-2', updatedAt: '2026-12-23T06:31:00.000Z' },
+        { ...copy, id: 'salinan-1', updatedAt: '2026-12-23T06:10:00.000Z' },
+        {
+          id: 'cloud-unik',
+          version: 1,
+          documentHash: 'hash-unik',
+          title: 'Buku CEO',
+          wordCount: 5168,
+          completedStages: 5,
+          updatedAt: '2026-12-23T05:46:00.000Z',
+        },
+      ],
+      activeProjectId: 'cloud-rak',
+      deleteProjects,
+    })
+    render(<AccountSection />)
+    await userEvent.click(
+      screen.getByRole('button', { name: /hapus salinan identik \(2\)/i }),
+    )
+    // Langkah pertama hanya konfirmasi: jumlah persis + cadangan
+    // terbaru disimpan, belum menghapus apa pun.
+    expect(screen.getByText(/hapus 2 salinan cloud/i)).toBeInTheDocument()
+    expect(screen.getByText(/satu salinan terbaru/i)).toBeInTheDocument()
+    expect(deleteProjects).not.toHaveBeenCalled()
+    await userEvent.click(
+      screen.getByRole('button', { name: /ya, hapus 2 salinan/i }),
+    )
+    expect(deleteProjects).toHaveBeenCalledWith(
+      ['salinan-2', 'salinan-1'],
+      expect.any(Function),
+    )
+    expect(screen.getByText(/menghapus 1 dari 2/i)).toBeInTheDocument()
+    resolveBulk({ deletedIds: ['salinan-2', 'salinan-1'], failed: [] })
+    expect(
+      await screen.findByText(/pembersihan selesai: 2 salinan terhapus/i),
+    ).toBeInTheDocument()
+  })
+
+  it('pembersihan massal gagal sebagian: dilaporkan jujur dan bisa diulang', async () => {
+    const deleteProjects = vi.fn(async (ids: string[]) => ({
+      deletedIds: [ids[0]!],
+      failed: [
+        { id: ids[1]!, title: 'Salinan', message: 'Jaringan terputus.' },
+      ],
+    }))
+    const copy = {
+      title: 'Salinan konflik',
+      wordCount: 6502,
+      completedStages: 8,
+      version: 1,
+      documentHash: 'hash-konflik',
+    }
+    useSyncStore.setState({
+      status: 'synced',
+      user: { id: 'user-1', email: 'sabil@example.com' },
+      projects: [
+        { ...copy, id: 'terbaru', updatedAt: '2026-12-23T06:39:00.000Z' },
+        { ...copy, id: 'gagal-2', updatedAt: '2026-12-23T06:31:00.000Z' },
+        { ...copy, id: 'gagal-1', updatedAt: '2026-12-23T06:10:00.000Z' },
+      ],
+      activeProjectId: null,
+      deleteProjects,
+    })
+    render(<AccountSection />)
+    await userEvent.click(
+      screen.getByRole('button', { name: /hapus salinan identik \(2\)/i }),
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: /ya, hapus 2 salinan/i }),
+    )
+    expect(
+      await screen.findByText(/1 salinan terhapus, 1 gagal/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/bisa mengulang/i)).toBeInTheDocument()
+  })
 })

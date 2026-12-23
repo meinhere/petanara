@@ -8,6 +8,7 @@ import {
   summarizeCloudProject,
   summarizeState,
 } from './document'
+import type { BulkDeleteResult } from './cleanup'
 import type {
   CloudProject,
   ConflictChoice,
@@ -1058,5 +1059,71 @@ export class SyncEngine {
         })
       }
     })
+  }
+
+  /**
+   * Hapus banyak baris cloud sekaligus (pembersihan salinan identik).
+   * Berurutan satu per satu agar kemajuan bisa dilaporkan dan satu
+   * kegagalan tidak menggagalkan sisanya; hasil per baris dikembalikan
+   * jujur agar yang gagal bisa diulang. Perlindungan sama seperti
+   * deleteProject: proyek aktif dan pilihan konflik yang menunggu
+   * tidak pernah disentuh.
+   */
+  async deleteProjects(
+    projectIds: string[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<BulkDeleteResult> {
+    const result: BulkDeleteResult = { deletedIds: [], failed: [] }
+    await this.enqueue(async () => {
+      const user = this.snapshot.user
+      const total = projectIds.length
+      let done = 0
+      const report = () => onProgress?.(done, total)
+      report()
+      for (const projectId of projectIds) {
+        const row = this.cloudCache.find((item) => item.id === projectId)
+        const title = row
+          ? summarizeCloudProject(row).title
+          : 'Salinan cloud'
+        const fail = (message: string) =>
+          result.failed.push({ id: projectId, title, message })
+        if (!this.client || !user) {
+          fail('Belum masuk akun.')
+        } else if (this.snapshot.pendingChoice) {
+          fail('Selesaikan dulu pilihan versi yang sedang menunggu.')
+        } else if (
+          this.meta?.projectId === projectId ||
+          this.snapshot.activeProjectId === projectId
+        ) {
+          fail('Proyek aktif di perangkat ini tidak bisa dihapus.')
+        } else {
+          try {
+            await this.client.deleteProject(projectId)
+            this.cloudCache = this.cloudCache.filter(
+              (item) => item.id !== projectId,
+            )
+            this.refreshSummaries()
+            result.deletedIds.push(projectId)
+          } catch (error) {
+            fail(friendlyError(error))
+          }
+        }
+        done += 1
+        report()
+      }
+      if (result.deletedIds.length > 0 || result.failed.length > 0) {
+        this.emit({
+          notice:
+            result.failed.length === 0
+              ? `${result.deletedIds.length} salinan cloud identik sudah terhapus.`
+              : `${result.deletedIds.length} salinan terhapus, ${result.failed.length} gagal dan tetap ada di daftar untuk diulang.`,
+          errorMessage:
+            result.failed.length > 0
+              ? result.failed[0]!.message
+              : null,
+        })
+      }
+    })
+    return result
   }
 }
