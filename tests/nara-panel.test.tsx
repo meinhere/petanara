@@ -148,6 +148,13 @@ describe('panel Nara in-app', () => {
     // ke halaman belakang dan menggerakkan chrome browser HP.
     expect(document.body.style.position).toBe('fixed')
     expect(document.body.style.overflow).toBe('hidden')
+    // Header panel di luar area scroll: header sticky di dalam
+    // kontainer scroll berkedip di HP saat isi digulir.
+    const head = container.querySelector('.mentor-head')
+    const scrollArea = container.querySelector('.nara-scroll')
+    expect(scrollArea).not.toBeNull()
+    expect(head?.closest('.nara-scroll')).toBeNull()
+    expect(scrollArea?.contains(screen.getByText(/Konteks aktif:/))).toBe(true)
 
     await userEvent.click(screen.getByRole('button', { name: 'Tutup Nara' }))
     expect(fab).toHaveAttribute('aria-expanded', 'false')

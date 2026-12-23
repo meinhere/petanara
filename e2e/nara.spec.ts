@@ -175,9 +175,23 @@ test('nara in-app analisis bab, terima usulan, kuota habis', async ({ page }, te
   await fabEditor.click()
   await expect(page.getByText(/Konteks aktif: Bab 1/)).toBeVisible()
 
+  // Fokus/blur kolom tanya (keyboard virtual naik-turun di HP)
+  // tidak menggeser header panel.
+  await page.waitForTimeout(350)
+  const head = page.locator('.nara-drawer .mentor-head')
+  const headBoxBefore = await head.boundingBox()
+  expect(headBoxBefore).not.toBeNull()
+  await page.getByLabel(/Tanya Nara/).click()
+  await page.waitForTimeout(250)
+  expect(await head.boundingBox()).toEqual(headBoxBefore)
+  await page.getByLabel(/Tanya Nara/).blur()
+  await page.waitForTimeout(250)
+  expect(await head.boundingBox()).toEqual(headBoxBefore)
+  await expect(head).toBeVisible()
+
   await page.getByRole('button', { name: /Analisis bab/ }).first().click()
   await expect(page.getByText('Hook kuat, taruhan belum terasa.').first()).toBeVisible()
-  await expect(page.getByText(/Kredit tersisa 27\/30/).first()).toBeVisible()
+  await expect(page.getByText(/Kredit tersisa 147\/150/).first()).toBeVisible()
   await expect(page.getByText(/Darma, pemburu senior/).first()).toBeVisible()
 
   await page.screenshot({

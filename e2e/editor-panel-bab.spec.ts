@@ -168,9 +168,21 @@ test('drawer Nara: body terkunci, tinggi stabil saat isi digulir', async ({
     path: `verification/nara-drawer-scroll-${testInfo.project.name}.png`,
   })
 
-  // Isi panel dibuat panjang, lalu digulir: hanya panel yang bergerak,
-  // tinggi drawer dan posisi halaman tidak berubah.
-  const panel = drawer.locator('.nara-panel')
+  // Header panel berada di luar area scroll (bukan sticky di
+  // dalamnya): sticky di kontainer scroll membuat topbar panel
+  // berkedip hilang-muncul di HP saat isi digulir.
+  const head = drawer.locator('.mentor-head')
+  const headInsideScroll = await head.evaluate(
+    (element) => element.closest('.nara-scroll') !== null,
+  )
+  expect(headInsideScroll).toBe(false)
+  const headBoxBefore = await head.boundingBox()
+  expect(headBoxBefore).not.toBeNull()
+
+  // Isi panel dibuat panjang, lalu digulir naik-turun: hanya area
+  // scroll yang bergerak, tinggi drawer, posisi halaman, dan
+  // posisi header tidak berubah sedikit pun.
+  const panel = drawer.locator('.nara-scroll')
   await panel.evaluate((element) => {
     const spacer = document.createElement('div')
     spacer.style.height = '1600px'
@@ -185,14 +197,22 @@ test('drawer Nara: body terkunci, tinggi stabil saat isi digulir', async ({
     (element) => element.scrollTop,
   )
   expect(panelScrollTop).toBeGreaterThan(0)
+  const headBoxScrolled = await head.boundingBox()
+  expect(headBoxScrolled).toEqual(headBoxBefore)
+  await expect(head).toBeVisible()
+  await panel.evaluate((element) => {
+    element.scrollTop = 0
+  })
+  await page.waitForTimeout(150)
+  expect(await head.boundingBox()).toEqual(headBoxBefore)
   const drawerBoxAfter = await drawer.boundingBox()
   expect(drawerBoxAfter!.height).toBe(drawerBoxBefore!.height)
   expect(drawerBoxAfter!.y).toBe(drawerBoxBefore!.y)
   const windowScrollY = await page.evaluate(() => window.scrollY)
   expect(windowScrollY).toBe(0)
 
-  // Header panel tetap terlihat di atas saat isi digulir.
-  const headBox = await drawer.locator('.mentor-head').boundingBox()
+  // Header panel tetap di atas drawer sesudah scroll naik-turun.
+  const headBox = await head.boundingBox()
   expect(headBox).not.toBeNull()
   expect(headBox!.y).toBeGreaterThanOrEqual(drawerBoxAfter!.y)
   expect(headBox!.y).toBeLessThan(drawerBoxAfter!.y + 80)

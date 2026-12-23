@@ -98,13 +98,18 @@ export default function NaraDock({ stageId, editor }: NaraDockProps) {
     const drawer = drawerRef.current
     if (!viewport || !drawer) return
     let frame = 0
+    let lastInset = -1
     const apply = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const inset = Math.max(
-          0,
-          window.innerHeight - viewport.height - viewport.offsetTop,
+        const inset = Math.round(
+          Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop),
         )
+        // Tulis variabel hanya bila berubah: event scroll/resize
+        // visualViewport yang beruntun tidak boleh memicu recalc
+        // layout drawer (header ikut berkedip) tanpa alasan.
+        if (inset === lastInset) return
+        lastInset = inset
         drawer.style.setProperty('--nara-keyboard-inset', `${inset}px`)
       })
     }

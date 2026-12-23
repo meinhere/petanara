@@ -207,6 +207,10 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
           </button>
         )}
       </div>
+      {/* Isi yang menggulir terpisah dari header dan composer:
+          header lengket di dalam kontainer scroll membuat topbar
+          panel berkedip di HP saat isi digulir. */}
+      <div className="nara-scroll">
       <p className="nara-context">
         Konteks aktif:{' '}
         {editor
@@ -248,27 +252,6 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
               </button>
             ))}
           </div>
-          <div className="nara-ask">
-            <label className="nara-ask-label" htmlFor={askId}>
-              Tanya {MENTOR_NAME} ({NARA_FREE_ASK.kredit} kredit)
-            </label>
-            <textarea
-              id={askId}
-              className="input nara-ask-input"
-              rows={2}
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              placeholder="Mis. apakah motivasi tokohku sudah cukup kuat?"
-            />
-            <button
-              type="button"
-              className="btn btn-secondary btn-small"
-              disabled={busyAction !== null || !question.trim()}
-              onClick={() => void run(NARA_FREE_ASK, question)}
-            >
-              {busyAction === 'tanya-bebas' ? `${MENTOR_NAME} membaca…` : `Kirim pertanyaan`}
-            </button>
-          </div>
         </>
       )}
 
@@ -306,6 +289,31 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
           <MentorCard stageId={stageId} />
         </details>
       )}
+      </div>
+      {configured && loggedIn && (
+        <div className="nara-ask">
+            <label className="nara-ask-label" htmlFor={askId}>
+              Tanya {MENTOR_NAME} ({NARA_FREE_ASK.kredit} kredit)
+            </label>
+            <textarea
+              id={askId}
+              className="input nara-ask-input"
+              rows={2}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="Mis. apakah motivasi tokohku sudah cukup kuat?"
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              disabled={busyAction !== null || !question.trim()}
+              onClick={() => void run(NARA_FREE_ASK, question)}
+            >
+              {busyAction === 'tanya-bebas' ? `${MENTOR_NAME} membaca…` : `Kirim pertanyaan`}
+            </button>
+          </div>
+      )}
+
     </section>
   )
 }

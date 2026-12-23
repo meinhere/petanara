@@ -4417,39 +4417,49 @@ textarea.story-profile-input { overflow-y: auto; }
   transition: none;
 }
 
+/* Panel sebagai kolom flex: header tetap di atas dan composer di
+   bawah, keduanya DI LUAR area scroll. Header sticky di dalam
+   kontainer scroll (dengan margin negatif) berkedip hilang-muncul
+   di HP saat isi digulir, jadi tidak dipakai lagi. */
 .nara-drawer .nara-panel {
   border: 0;
   border-radius: 0;
   background: transparent;
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  align-content: start;
-  padding: var(--space-5) var(--space-4)
-    calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
-/* Header panel tetap di atas saat isi digulir. */
 .nara-drawer .mentor-head {
-  position: sticky;
-  top: calc(-1 * var(--space-5));
-  z-index: 2;
-  margin: calc(-1 * var(--space-5)) calc(-1 * var(--space-4)) 0;
-  padding: var(--space-4);
+  flex: none;
+  padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-4);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
-/* Kolom tanya lengket di bawah seperti composer percakapan;
-   inset keyboard menggesernya naik tanpa mengubah tinggi drawer. */
+/* Satu-satunya area yang menggulir di dalam drawer. */
+.nara-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+/* Kolom tanya sebagai composer tetap di bawah area scroll;
+   inset keyboard menggesernya naik tanpa mengubah tinggi drawer
+   dan tanpa menyentuh layout header. */
 .nara-drawer .nara-ask {
-  position: sticky;
-  bottom: calc(-1 * (var(--space-5) + env(safe-area-inset-bottom, 0px)));
-  z-index: 2;
-  margin: 0 calc(-1 * var(--space-4))
-    calc(-1 * (var(--space-5) + env(safe-area-inset-bottom, 0px)));
+  flex: none;
   padding: var(--space-3) var(--space-4)
     calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
   background: var(--surface);
