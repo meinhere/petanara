@@ -134,6 +134,7 @@ export function summarizeCloudProject(project: CloudProject): CloudProjectSummar
     title: project.title?.trim() ? project.title : displayTitle(project.document.project),
     id: project.id,
     version: project.version,
+    documentHash: documentHash(project.document),
   }
 }
 

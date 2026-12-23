@@ -6,8 +6,8 @@ import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 
 const suffix = process.argv[2] === 'sebelum' ? '-sebelum' : ''
-const port = 4179
-const server = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(port)], {
+const port = 4181
+const server = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(port), '--bypass-lock'], {
   stdio: 'ignore',
   detached: true,
 })
@@ -131,7 +131,12 @@ try {
     await page.getByRole('button', { name: 'Tokoh Arka' }).click()
     await wait(350)
     await page.screenshot({ path: `verification/peta-cerita-form-${name}${suffix}.png` })
-    await page.getByRole('button', { name: 'Tutup' }).click()
+    await page.getByRole('button', { name: 'Hubungkan ke…' }).click()
+    await wait(350)
+    await page.screenshot({ path: `verification/peta-cerita-pemilih-${name}${suffix}.png` })
+    await page.getByRole('button', { name: 'Tutup pemilih simpul' }).click()
+    await wait(200)
+    await page.getByRole('button', { name: /Tutup kartu/ }).click()
     await wait(250)
     const rapikan = page.getByRole('button', { name: /Rapikan peta|Ya, rapikan/ })
     if (await rapikan.isVisible().catch(() => false)) {

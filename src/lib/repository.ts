@@ -31,6 +31,7 @@ import { displayTitle, totalWordCount } from './manuscript'
 import { normalizeCovers } from './cover'
 import { normalizeStoryGraph } from './storyGraph'
 import { normalizeNaraReports } from './nara'
+import { documentHash } from './sync/document'
 import { newId } from './types'
 
 const DB_NAME = 'petanara'
@@ -275,14 +276,58 @@ async function deleteLocalBookInternal(id: string): Promise<LocalLibrary | null>
   return next
 }
 
-/** Tempelkan/lepas kaitan buku aktif ke baris cloud-nya. */
+/**
+ * Tempelkan/lepas kaitan buku aktif ke baris cloud-nya. Satu baris
+ * cloud hanya boleh menempel ke satu buku: buku lain yang kebetulan
+ * memegang kaitan yang sama dilepas, agar daftar rak dan daftar
+ * cloud tidak pernah menghitung baris yang sama dua kali.
+ */
 async function setActiveCloudProjectIdInternal(
   cloudProjectId: string | null,
 ): Promise<void> {
   const library = await getLibraryInternal()
-  const entries = library.entries.map((entry) =>
-    entry.id === library.activeId ? { ...entry, cloudProjectId } : entry,
-  )
+  const entries = library.entries.map((entry) => {
+    if (entry.id === library.activeId) return { ...entry, cloudProjectId }
+    if (cloudProjectId && entry.cloudProjectId === cloudProjectId) {
+      return { ...entry, cloudProjectId: null }
+    }
+    return entry
+  })
+  await writeLibrary({ activeId: library.activeId, entries })
+}
+
+/**
+ * Tempelkan baris cloud ke buku yang isinya cocok dengan hash
+ * dokumen tersinkron. Penempelan ini async: pengguna bisa sudah
+ * berpindah buku saat ia mendarat, dan menempel ke "buku aktif"
+ * membabi buta akan mengaitkan baris ke buku yang salah — buku
+ * aslinya lalu dianggap belum tersinkron dan membuat baris baru
+ * pada perpindahan berikutnya. Bila tidak ada yang cocok, buku
+ * aktif yang ditempel (perilaku lama).
+ */
+async function linkCloudProjectToBookInternal(
+  cloudProjectId: string,
+  hash?: string,
+): Promise<void> {
+  const library = await getLibraryInternal()
+  const matching = hash
+    ? library.entries.filter(
+        (entry) => documentHash(normalizeState(entry.state)) === hash,
+      )
+    : []
+  const target =
+    matching.find((entry) => entry.cloudProjectId === cloudProjectId) ??
+    matching.find((entry) => entry.cloudProjectId === null) ??
+    matching[0] ??
+    library.entries.find((entry) => entry.id === library.activeId)
+  if (!target) return
+  const entries = library.entries.map((entry) => {
+    if (entry.id === target.id) return { ...entry, cloudProjectId }
+    if (entry.cloudProjectId === cloudProjectId) {
+      return { ...entry, cloudProjectId: null }
+    }
+    return entry
+  })
   await writeLibrary({ activeId: library.activeId, entries })
 }
 
@@ -306,9 +351,15 @@ async function saveSyncedStateInternal(
   if (linked) {
     const next: LocalLibrary = {
       activeId: linked.id,
-      entries: library.entries.map((entry) =>
-        entry.id === linked.id ? { ...entry, state: normalized } : entry,
-      ),
+      entries: library.entries.map((entry) => {
+        if (entry.id === linked.id) return { ...entry, state: normalized }
+        // Satu baris cloud, satu buku: kaitan ganda dari bug lama
+        // dilepas agar rak dan daftar cloud tetap konsisten.
+        if (entry.cloudProjectId === cloudProjectId) {
+          return { ...entry, cloudProjectId: null }
+        }
+        return entry
+      }),
     }
     await writeLibrary(next)
     return next
@@ -375,6 +426,15 @@ export function setActiveCloudProjectId(
   cloudProjectId: string | null,
 ): Promise<void> {
   return enqueueLibrary(() => setActiveCloudProjectIdInternal(cloudProjectId))
+}
+
+export function linkCloudProjectToBook(
+  cloudProjectId: string,
+  hash?: string,
+): Promise<void> {
+  return enqueueLibrary(() =>
+    linkCloudProjectToBookInternal(cloudProjectId, hash),
+  )
 }
 
 export function saveSyncedState(

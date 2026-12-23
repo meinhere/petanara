@@ -4,6 +4,7 @@ import { migrateState } from '../src/lib/repository'
 import {
   addStoryEdge,
   addStoryNode,
+  connectCandidates,
   graphSummaryLines,
   highlightSet,
   isTidyLayout,
@@ -326,5 +327,71 @@ describe('kelompok field kartu profil', () => {
         expect(group.hint.trim()).not.toBe('')
       }
     }
+  })
+})
+
+describe('pemilih Hubungkan ke', () => {
+  function pickerGraph() {
+    let graph = normalizeStoryGraph(undefined, projectWithCast())
+    const add = (kind: Parameters<typeof addStoryNode>[1], name: string) => {
+      const result = addStoryNode(graph, kind, name)
+      graph = result.graph
+      return result.node!
+    }
+    const laras = add('tokoh', 'Laras')
+    const bram = add('tokoh', 'Bram')
+    const tujuan = add('tujuan', 'Melindungi Kael')
+    const halangan = add('halangan', 'Musim berburu pasangan jiwa')
+    const arka = graph.nodes.find((n) => n.name === 'Arka')!
+    const kael = graph.nodes.find((n) => n.name === 'Kael')!
+    // Arka–Kael sudah terhubung dari migrasi relasi; tambah Arka→tujuan.
+    graph = addStoryEdge(graph, arka.id, tujuan.id, 'tujuan', 'mengejar').graph
+    return { graph, arka, kael, laras, bram, tujuan, halangan }
+  }
+
+  it('mengecualikan asal, berkelompok per jenis urut nama, menandai sudah terhubung', () => {
+    const { graph, arka } = pickerGraph()
+    const result = connectCandidates(graph, arka.id)
+    const all = result.groups.flatMap((g) => g.candidates)
+    expect(all.some((c) => c.node.id === arka.id)).toBe(false)
+    expect(result.groups.map((g) => g.kind)).toEqual(['tokoh', 'tempat', 'tujuan', 'halangan'])
+    const tokoh = result.groups.find((g) => g.kind === 'tokoh')!.candidates
+    expect(tokoh.map((c) => c.node.name)).toEqual(['Bram', 'Kael', 'Laras'])
+    expect(tokoh.find((c) => c.node.name === 'Kael')?.connected).toBe(true)
+    expect(tokoh.find((c) => c.node.name === 'Laras')?.connected).toBe(false)
+    const tujuan = result.groups.find((g) => g.kind === 'tujuan')!.candidates
+    expect(tujuan[0]?.connected).toBe(true)
+    expect(result.total).toBe(graph.nodes.length - 1)
+  })
+
+  it('cari nama dan filter jenis mempersempit hasil, tetap berkelompok', () => {
+    const { graph, arka } = pickerGraph()
+    const searched = connectCandidates(graph, arka.id, { query: 'kael' })
+    expect(searched.groups.map((g) => g.kind)).toEqual(['tokoh', 'tujuan'])
+    expect(searched.total).toBe(2)
+    const filtered = connectCandidates(graph, arka.id, { kind: 'halangan' })
+    expect(filtered.groups).toHaveLength(1)
+    expect(filtered.groups[0]?.candidates.map((c) => c.node.name)).toEqual([
+      'Musim berburu pasangan jiwa',
+    ])
+    const empty = connectCandidates(graph, arka.id, { query: 'tidak-ada' })
+    expect(empty.total).toBe(0)
+    expect(empty.groups).toEqual([])
+  })
+
+  it('terakhir disentuh di atas tanpa duplikat di kelompok, hormati cari/filter', () => {
+    const { graph, arka, laras, bram } = pickerGraph()
+    const result = connectCandidates(graph, arka.id, {
+      recentIds: [laras.id, arka.id, bram.id, laras.id],
+    })
+    expect(result.recent.map((c) => c.node.name)).toEqual(['Laras', 'Bram'])
+    const tokoh = result.groups.find((g) => g.kind === 'tokoh')!.candidates
+    expect(tokoh.map((c) => c.node.name)).toEqual(['Kael'])
+    expect(result.total).toBe(graph.nodes.length - 1)
+    const filtered = connectCandidates(graph, arka.id, {
+      kind: 'tujuan',
+      recentIds: [laras.id],
+    })
+    expect(filtered.recent).toEqual([])
   })
 })

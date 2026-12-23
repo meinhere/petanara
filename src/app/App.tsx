@@ -274,12 +274,17 @@ export default function App() {
           <>
             <MotionOptions />
             <CompactLabelOptions />
-            <AccountSection />
+            <AccountSection
+              onOpenBookshelf={() => {
+                setBookshelfOpen(true)
+                closeMenu()
+              }}
+            />
           </>
         ) : (
           <>
             <MotionControl />
-            <AccountMenu />
+            <AccountMenu onOpenBookshelf={() => setBookshelfOpen(true)} />
           </>
         )}
       </>

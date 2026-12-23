@@ -196,7 +196,7 @@ export default function Bookshelf({
                       {book.wordCount.toLocaleString('id-ID')} kata) dari
                       perangkat ini? Penghapusan ini tidak bisa dibatalkan.
                       {book.cloudProjectId
-                        ? ' Salinan cloud-nya tetap ada dan bisa dibuka lagi dari panel akun.'
+                        ? ' Salinan cloud-nya tetap ada dan bisa dibuka lagi dari menu Akun, bagian Salinan cloud di luar rak.'
                         : ' Ekspor JSON dulu bila kamu ingin menyimpannya.'}
                     </p>
                     <div className="account-project-confirm-actions">

@@ -7,6 +7,7 @@ import {
   getState,
   importLocalBook,
   importProject,
+  linkCloudProjectToBook,
   saveState,
   saveSyncedState,
   switchLocalBook,
@@ -16,6 +17,7 @@ import {
   serialSummary,
 } from '../src/lib/serial'
 import { createEmptyState, type ProjectState } from '../src/lib/types'
+import { documentHash } from '../src/lib/sync/document'
 
 async function wipeDatabase(): Promise<void> {
   await closeRepositoryForTests()
@@ -146,6 +148,36 @@ describe('rak buku lokal', () => {
     await saveSyncedState(makeBook('Buku Lokal', [350]), 'cloud-1')
     expect((await getState()).project.projectTitle).toBe('Buku Lokal')
     expect((await getLibrary()).entries).toHaveLength(2)
+  })
+
+  it('kaitan cloud menempel ke buku ber-isi cocok, bukan buku aktif', async () => {
+    await saveState(makeBook('Buku Pertama', [100]))
+    const first = (await getLibrary()).entries[0]!
+    const firstHash = documentHash(first.state)
+    // Pengguna berpindah buku sebelum penempelan async mendarat.
+    await createLocalBook()
+    await saveState(makeBook('Buku Kedua', [200]))
+    await linkCloudProjectToBook('cloud-1', firstHash)
+    const library = await getLibrary()
+    const linked = library.entries.filter(
+      (entry) => entry.cloudProjectId === 'cloud-1',
+    )
+    expect(linked).toHaveLength(1)
+    expect(linked[0]!.state.project.projectTitle).toBe('Buku Pertama')
+    // Menempel ulang baris yang sama ke buku lain melepas kaitan lama:
+    // satu baris cloud hanya menempel ke satu buku.
+    const second = library.entries.find(
+      (entry) => entry.state.project.projectTitle === 'Buku Kedua',
+    )!
+    await linkCloudProjectToBook('cloud-1', documentHash(second.state))
+    const after = await getLibrary()
+    expect(
+      after.entries.filter((entry) => entry.cloudProjectId === 'cloud-1'),
+    ).toHaveLength(1)
+    expect(
+      after.entries.find((entry) => entry.cloudProjectId === 'cloud-1')?.state
+        .project.projectTitle,
+    ).toBe('Buku Kedua')
   })
 
   it('hapus hanya buku non-aktif', async () => {

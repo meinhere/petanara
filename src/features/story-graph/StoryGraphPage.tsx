@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore, useMotionEnabled } from '../../lib/store'
 import {
+  connectCandidates,
   edgesOfNode,
   highlightSet,
   isTidyLayout,
@@ -76,6 +77,13 @@ export default function StoryGraphPage() {
   const graph = project.storyGraph
   const [transform, setTransform] = useState<Transform>(() => ({ x: 30, y: 24, k: typeof window !== 'undefined' && window.innerWidth < 760 ? 0.62 : 0.85 }))
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Riwayat simpul terakhir disentuh dalam sesi ini (bukan data proyek):
+  // memberi jalan pintas di pemilih "Hubungkan ke…".
+  const [recentIds, setRecentIds] = useState<string[]>([])
+  const selectNode = (id: string | null) => {
+    setSelectedId(id)
+    if (id) setRecentIds((prev) => [id, ...prev.filter((x) => x !== id)].slice(0, 12))
+  }
   const [filterKinds, setFilterKinds] = useState<Set<StoryNodeKind>>(new Set())
   const [query, setQuery] = useState('')
   const [newKind, setNewKind] = useState<StoryNodeKind>('tokoh')
@@ -144,7 +152,7 @@ export default function StoryGraphPage() {
       x: rect.width / 2 - node.x * t.k,
       y: rect.height / 2 - node.y * t.k,
     }))
-    setSelectedId(node.id)
+    selectNode(node.id)
   }
 
   /** Pas-kan pandangan ke semua posisi tujuan setelah rapikan. */
@@ -247,7 +255,7 @@ export default function StoryGraphPage() {
     }
     setNotice(null)
     setNewName('')
-    setSelectedId(id)
+    selectNode(id)
   }
 
   const onPointerDown = (event: React.PointerEvent) => {
@@ -317,7 +325,7 @@ export default function StoryGraphPage() {
         updateGraphNode(drag.id, { x: Math.round(dragPos.x), y: Math.round(dragPos.y) })
       }
       setDragPos(null)
-      setSelectedId(drag.id)
+      selectNode(drag.id)
     } else if (drag.type === 'connect') {
       const world = toWorld(event.clientX, event.clientY)
       const target = shown.find((node) => {
@@ -334,7 +342,7 @@ export default function StoryGraphPage() {
           target.kind === 'tujuan' ? 'tujuan' : target.kind === 'halangan' ? 'halangan' : 'hubungan'
         const edgeId = addGraphEdge(drag.from, target.id, kind, '')
         if (edgeId) {
-          setSelectedId(drag.from)
+          selectNode(drag.from)
           setNotice(`Terhubung ke ${target.name}. Beri label garisnya di kartu profil.`)
         }
       }
@@ -587,7 +595,7 @@ export default function StoryGraphPage() {
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault()
-                        setSelectedId(node.id)
+                        selectNode(node.id)
                       }
                     }}
                     onPointerDown={(event) => {
@@ -651,7 +659,8 @@ export default function StoryGraphPage() {
             key={selected.id}
             node={selected}
             onClose={() => setSelectedId(null)}
-            onSelectNode={setSelectedId}
+            onSelectNode={selectNode}
+            recentIds={recentIds}
           />
         )}
       </div>
@@ -731,10 +740,12 @@ function NodeCard({
   node,
   onClose,
   onSelectNode,
+  recentIds,
 }: {
   node: StoryNode
   onClose: () => void
   onSelectNode: (id: string) => void
+  recentIds: string[]
 }) {
   const graph = useAppStore((state) => state.data.project.storyGraph)
   const updateGraphNode = useAppStore((state) => state.updateGraphNode)
@@ -743,9 +754,29 @@ function NodeCard({
   const updateGraphEdge = useAppStore((state) => state.updateGraphEdge)
   const removeGraphEdge = useAppStore((state) => state.removeGraphEdge)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [connectTo, setConnectTo] = useState('')
-  const [connectKind, setConnectKind] = useState<StoryEdgeKind>('hubungan')
-  const [connectLabel, setConnectLabel] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const cardRef = useRef<HTMLElement>(null)
+
+  // Di HP kartu full screen mengikuti tinggi visual viewport agar
+  // keyboard virtual tidak menutupi field aktif; field yang difokuskan
+  // digulir ke pandangan sesudah keyboard naik.
+  useEffect(() => {
+    const card = cardRef.current
+    const viewport = window.visualViewport
+    if (!card || !viewport) return
+    const apply = () => card.style.setProperty('--story-card-vh', `${viewport.height}px`)
+    apply()
+    viewport.addEventListener('resize', apply)
+    return () => viewport.removeEventListener('resize', apply)
+  }, [])
+  const onCardFocus = (event: React.FocusEvent) => {
+    const target = event.target as HTMLElement
+    if (window.innerWidth > 760) return
+    window.setTimeout(
+      () => target.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+      280,
+    )
+  }
 
   const edges = edgesOfNode(graph, node.id)
   const nameOf = (id: string) => graph.nodes.find((n) => n.id === id)?.name || '(tanpa nama)'
@@ -758,10 +789,12 @@ function NodeCard({
 
   return (
     <aside
+      ref={cardRef}
       className="story-node-card"
       aria-label={`Kartu ${STORY_NODE_LABELS[node.kind]} ${node.name}`}
+      onFocus={onCardFocus}
     >
-      <div className="story-node-card-handle" aria-hidden="true" />
+
       <header className="story-node-card-head">
         <div className="story-node-card-title">
           <span className={`chip chip-${node.kind} story-node-card-chip`}>
@@ -936,78 +969,198 @@ function NodeCard({
           </div>
         ) : (
           <>
-            <label className="story-connect-label" htmlFor={`peta-hubungkan-${node.id}`}>
-              Hubungkan ke…
-            </label>
-            <div className="story-connect-row">
-              <select
-                id={`peta-hubungkan-${node.id}`}
-                className="input"
-                value={connectTo}
-                onChange={(event) => setConnectTo(event.target.value)}
-                disabled={others.length === 0}
-              >
-                <option value="">
-                  {others.length === 0 ? 'Belum ada simpul lain' : 'Pilih simpul tujuan'}
-                </option>
-                {others.map((other) => (
-                  <option key={other.id} value={other.id}>
-                    {STORY_NODE_LABELS[other.kind]} — {other.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-secondary story-connect-btn"
-                disabled={!connectTo}
-                onClick={() => {
-                  if (addGraphEdge(node.id, connectTo, connectKind, connectLabel)) {
-                    setConnectTo('')
-                    setConnectLabel('')
-                  }
-                }}
-              >
-                <PlusIcon /> Hubungkan
-              </button>
-            </div>
-            <div className="story-connect-row story-connect-row-sub">
-              <label className="visually-hidden" htmlFor={`peta-hubungkan-jenis-${node.id}`}>
-                Jenis garis baru
-              </label>
-              <select
-                id={`peta-hubungkan-jenis-${node.id}`}
-                className="input story-connect-kind"
-                value={connectKind}
-                onChange={(event) => setConnectKind(event.target.value as StoryEdgeKind)}
-              >
-                {STORY_EDGE_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {STORY_EDGE_LABELS[kind]}
-                  </option>
-                ))}
-              </select>
-              <label className="visually-hidden" htmlFor={`peta-hubungkan-label-${node.id}`}>
-                Label garis baru
-              </label>
-              <input
-                id={`peta-hubungkan-label-${node.id}`}
-                className="input"
-                type="text"
-                value={connectLabel}
-                onChange={(event) => setConnectLabel(event.target.value)}
-                placeholder="Label, mis. menghalangi"
-              />
-              <button
-                type="button"
-                className="btn btn-ghost story-node-delete"
-                onClick={() => setConfirmDelete(true)}
-              >
-                <TrashIcon /> Hapus
-              </button>
-            </div>
+          <div className="story-connect-row">
+            <button
+              type="button"
+              className="btn btn-secondary story-connect-open"
+              onClick={() => setPickerOpen(true)}
+              disabled={others.length === 0}
+              aria-haspopup="dialog"
+            >
+              <PlusIcon /> Hubungkan ke…
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost story-node-delete"
+              onClick={() => setConfirmDelete(true)}
+            >
+              <TrashIcon /> Hapus
+            </button>
+          </div>
+          {others.length === 0 && (
+            <p className="story-connect-none">
+              Belum ada simpul lain untuk dihubungkan. Tambahkan simpul dulu di peta.
+            </p>
+          )}
           </>
         )}
       </footer>
+      {pickerOpen && (
+        <ConnectPicker
+          node={node}
+          recentIds={recentIds}
+          onClose={() => setPickerOpen(false)}
+          onPick={(target) => {
+            const kind: StoryEdgeKind =
+              target.kind === 'tujuan'
+                ? 'tujuan'
+                : target.kind === 'halangan'
+                  ? 'halangan'
+                  : 'hubungan'
+            if (addGraphEdge(node.id, target.id, kind, '')) setPickerOpen(false)
+          }}
+        />
+      )}
     </aside>
+  )
+}
+
+/**
+ * Pemilih simpul tujuan "Hubungkan ke…": cari nama + filter jenis +
+ * daftar berkelompok, tahan skala puluhan simpul. Di HP layar penuh,
+ * di desktop panel melayang di atas kartu. Memilih simpul langsung
+ * membuat garis (jenis ditebak dari jenis tujuan); label garis diisi
+ * sesudahnya di bagian Garis hubungan kartu.
+ */
+function ConnectPicker({
+  node,
+  recentIds,
+  onClose,
+  onPick,
+}: {
+  node: StoryNode
+  recentIds: string[]
+  onClose: () => void
+  onPick: (target: StoryNode) => void
+}) {
+  const graph = useAppStore((state) => state.data.project.storyGraph)
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState<StoryNodeKind | 'semua'>('semua')
+  const searchRef = useRef<HTMLInputElement>(null)
+  const result = useMemo(
+    () => connectCandidates(graph, node.id, { query, kind, recentIds }),
+    [graph, node.id, query, kind, recentIds],
+  )
+
+  useEffect(() => {
+    // Fokus otomatis hanya di desktop: di HP keyboard tidak boleh
+    // muncul sebelum pengguna menyentuh kolom cari.
+    if (window.innerWidth > 760) searchRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [onClose])
+
+  const renderCandidate = (candidate: { node: StoryNode; connected: boolean }) => (
+    <li key={candidate.node.id}>
+      <button
+        type="button"
+        className="story-picker-item"
+        disabled={candidate.connected}
+        onClick={() => onPick(candidate.node)}
+      >
+        <span className={`chip chip-${candidate.node.kind} story-picker-chip`}>
+          {KIND_ICON[candidate.node.kind]} {STORY_NODE_LABELS[candidate.node.kind]}
+        </span>
+        <span className="story-picker-name">{candidate.node.name || '(tanpa nama)'}</span>
+        {candidate.connected && <span className="story-picker-connected">Sudah terhubung</span>}
+      </button>
+    </li>
+  )
+
+  return (
+    <div className="story-picker-backdrop" onClick={onClose}>
+      <div
+        className="story-picker"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Hubungkan ${node.name} ke simpul lain`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="story-picker-head">
+          <h2>Hubungkan «{node.name}» ke…</h2>
+          <button
+            type="button"
+            className="btn btn-ghost story-node-card-close"
+            onClick={onClose}
+            aria-label="Tutup pemilih simpul"
+          >
+            <CloseIcon /> Tutup
+          </button>
+        </header>
+        <div className="story-picker-tools">
+          <label className="visually-hidden" htmlFor={`peta-pemilih-cari-${node.id}`}>
+            Cari nama simpul tujuan
+          </label>
+          <input
+            ref={searchRef}
+            id={`peta-pemilih-cari-${node.id}`}
+            className="input story-picker-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Cari nama simpul…"
+          />
+          <div className="story-picker-filters" role="group" aria-label="Filter jenis simpul tujuan">
+            <button
+              type="button"
+              className={`chip${kind === 'semua' ? ' chip-active' : ''}`}
+              aria-pressed={kind === 'semua'}
+              onClick={() => setKind('semua')}
+            >
+              Semua
+            </button>
+            {STORY_NODE_KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                className={`chip chip-${k}${kind === k ? ' chip-active' : ''}`}
+                aria-pressed={kind === k}
+                onClick={() => setKind(k)}
+              >
+                {KIND_ICON[k]} {STORY_NODE_LABELS[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="story-picker-body">
+          {result.total === 0 ? (
+            <p className="story-picker-empty">
+              {query.trim()
+                ? `Tidak ada simpul bernama “${query.trim()}”${kind !== 'semua' ? ` berjenis ${STORY_NODE_LABELS[kind]}` : ''}. Coba kata lain atau longgarkan filter jenisnya.`
+                : 'Tidak ada simpul yang bisa dihubungkan dari sini.'}
+            </p>
+          ) : (
+            <>
+              {result.recent.length > 0 && (
+                <section aria-label="Terakhir disentuh">
+                  <h3 className="story-picker-group-title">
+                    Terakhir disentuh <span>({result.recent.length})</span>
+                  </h3>
+                  <ul className="story-picker-list">{result.recent.map(renderCandidate)}</ul>
+                </section>
+              )}
+              {result.groups.map((group) => (
+                <section key={group.kind} aria-label={STORY_NODE_LABELS[group.kind]}>
+                  <h3 className="story-picker-group-title">
+                    {STORY_NODE_LABELS[group.kind]} <span>({group.candidates.length})</span>
+                  </h3>
+                  <ul className="story-picker-list">{group.candidates.map(renderCandidate)}</ul>
+                </section>
+              ))}
+            </>
+          )}
+        </div>
+        <p className="story-picker-note">
+          Memilih simpul langsung membuat garisnya; label garis bisa diisi di bagian Garis
+          hubungan pada kartu.
+        </p>
+      </div>
+    </div>
   )
 }

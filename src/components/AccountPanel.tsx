@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useAppStore } from '../lib/store'
 import { useSyncStore } from '../lib/sync'
 import type { ProjectSummary } from '../lib/sync'
 import { formatDateTime, syncStatusLabel } from '../lib/sync/status'
@@ -137,17 +138,41 @@ function AuthForm() {
   )
 }
 
-function SignedInContent() {
+function SignedInContent({
+  onOpenBookshelf,
+}: {
+  onOpenBookshelf?: () => void
+}) {
   const user = useSyncStore((state) => state.user)
   const projects = useSyncStore((state) => state.projects)
   const activeProjectId = useSyncStore((state) => state.activeProjectId)
   const signOut = useSyncStore((state) => state.signOut)
   const switchProject = useSyncStore((state) => state.switchProject)
   const deleteProject = useSyncStore((state) => state.deleteProject)
+  const books = useAppStore((state) => state.books)
   const [busy, setBusy] = useState(false)
   // Konfirmasi hapus dua langkah inline: id proyek yang sedang menunggu
   // kepastian. Proyek aktif tidak pernah mendapat tombol hapus.
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
+
+  // Rak buku adalah daftar buku yang sebenarnya. Menu akun tidak
+  // mengulang daftar itu: baris cloud yang sudah menempel ke buku di
+  // rak cukup diringkas, dan yang ditampilkan satu per satu hanya
+  // salinan cloud di luar rak (duplikat lama, salinan konflik, atau
+  // buku dari perangkat lain yang belum masuk rak perangkat ini).
+  const linkedIds = new Set(
+    books
+      .map((book) => book.cloudProjectId)
+      .filter((id): id is string => Boolean(id)),
+  )
+  const linkedProjects = projects.filter((project) => linkedIds.has(project.id))
+  const otherProjects = projects.filter(
+    (project) => !linkedIds.has(project.id),
+  )
+  const linkedHashes = new Set(
+    linkedProjects.map((project) => project.documentHash),
+  )
+  const newestOtherId = otherProjects[0]?.id
 
   return (
     <div className="account-signed-in">
@@ -155,93 +180,154 @@ function SignedInContent() {
         <UserIcon /> {user?.email}
       </p>
       <StatusLine />
-      {projects.length > 1 && (
+      {projects.length > 0 && (
         <div className="account-projects">
-          <p className="settings-title">Proyek di cloud</p>
-          {projects.map((project) => {
-            const active = project.id === activeProjectId
-            const confirming = confirmingId === project.id
-            return (
-              <div key={project.id} className="account-project-card">
-                <button
-                  type="button"
-                  className={`account-project${active ? ' account-project-active' : ''}`}
-                  aria-current={active ? 'true' : undefined}
-                  disabled={busy}
-                  onClick={() => {
-                    if (active) return
-                    setConfirmingId(null)
-                    setBusy(true)
-                    void switchProject(project.id).finally(() => setBusy(false))
-                  }}
-                >
-                  <span className="account-project-title">
-                    {project.title}
-                    {active && <CheckIcon />}
-                  </span>
-                  <span className="account-project-meta">
-                    {project.wordCount.toLocaleString('id-ID')} kata ·{' '}
-                    {project.completedStages} dari 8 tahap · diubah{' '}
-                    {formatDateTime(project.updatedAt)}
-                  </span>
-                  {active && (
-                    <span className="account-project-active-label">
-                      Aktif di perangkat ini
-                    </span>
-                  )}
-                </button>
-                {!active && !confirming && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost account-project-delete"
-                    aria-label={`Hapus proyek ${project.title}`}
-                    disabled={busy}
-                    onClick={() => setConfirmingId(project.id)}
-                  >
-                    Hapus
-                  </button>
-                )}
-                {!active && confirming && (
-                  <div
-                    className="account-project-confirm"
-                    role="group"
-                    aria-label={`Konfirmasi hapus proyek ${project.title}`}
-                  >
-                    <p>
-                      Hapus &ldquo;{project.title}&rdquo; (
-                      {project.wordCount.toLocaleString('id-ID')} kata) dari
-                      cloud? Penghapusan ini tidak bisa dibatalkan, dan
-                      proyek aktif di perangkat ini tidak ikut terhapus.
-                    </p>
-                    <div className="account-project-confirm-actions">
+          <p className="settings-title">Buku &amp; cloud</p>
+          <p className="account-note">
+            {books.length} buku di rak perangkat ini · {projects.length}{' '}
+            baris di cloud
+            {linkedProjects.length > 0
+              ? ` · ${linkedProjects.length} terhubung ke rak`
+              : ''}
+            .
+          </p>
+          {onOpenBookshelf && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-block"
+              onClick={onOpenBookshelf}
+            >
+              Buka Rak buku
+            </button>
+          )}
+          {otherProjects.length === 0 ? (
+            <p className="account-note">
+              Semua baris cloud terhubung ke buku di rak — tidak ada
+              salinan lepas.
+            </p>
+          ) : (
+            <>
+              <p className="settings-title">Salinan cloud di luar rak</p>
+              <p className="account-note">
+                Baris berikut tidak tampil di Rak buku. Buka untuk
+                memasukkannya ke rak, atau hapus bila ini duplikat lama.
+                Tidak ada yang terhapus otomatis.
+              </p>
+              {otherProjects.map((project) => {
+                const active = project.id === activeProjectId
+                const confirming = confirmingId === project.id
+                const identicalToShelf = linkedHashes.has(project.documentHash)
+                const identicalToOther = otherProjects.some(
+                  (other) =>
+                    other.id !== project.id &&
+                    other.documentHash === project.documentHash,
+                )
+                return (
+                  <div key={project.id} className="account-project-card">
+                    <div
+                      className={`account-project${active ? ' account-project-active' : ''}`}
+                    >
+                      <span className="account-project-title">
+                        {project.title}
+                        {active && <CheckIcon />}
+                      </span>
+                      <span className="account-project-meta">
+                        {project.wordCount.toLocaleString('id-ID')} kata ·{' '}
+                        {project.completedStages} dari 8 tahap · diubah{' '}
+                        {formatDateTime(project.updatedAt)}
+                      </span>
+                      {active && (
+                        <span className="account-project-active-label">
+                          Aktif di perangkat ini
+                        </span>
+                      )}
+                      {!active && project.id === newestOtherId && (
+                        <span className="account-project-active-label">
+                          Salinan luar rak terbaru
+                        </span>
+                      )}
+                      {identicalToShelf && (
+                        <span className="account-project-meta">
+                          Isi identik dengan buku yang sudah ada di rak —
+                          aman dihapus sebagai duplikat.
+                        </span>
+                      )}
+                      {!identicalToShelf && identicalToOther && (
+                        <span className="account-project-meta">
+                          Isi identik dengan salinan lain di daftar ini.
+                        </span>
+                      )}
+                    </div>
+                    {!active && (
                       <button
                         type="button"
-                        className="btn btn-danger"
+                        className="btn btn-secondary btn-block"
                         disabled={busy}
                         onClick={() => {
+                          setConfirmingId(null)
                           setBusy(true)
-                          void deleteProject(project.id).finally(() => {
-                            setBusy(false)
-                            setConfirmingId(null)
-                          })
+                          void switchProject(project.id).finally(() =>
+                            setBusy(false),
+                          )
                         }}
                       >
-                        Ya, hapus
+                        Buka dan masukkan ke rak
                       </button>
+                    )}
+                    {!active && !confirming && (
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-ghost account-project-delete"
+                        aria-label={`Hapus proyek ${project.title}`}
                         disabled={busy}
-                        onClick={() => setConfirmingId(null)}
+                        onClick={() => setConfirmingId(project.id)}
                       >
-                        Batal
+                        Hapus
                       </button>
-                    </div>
+                    )}
+                    {!active && confirming && (
+                      <div
+                        className="account-project-confirm"
+                        role="group"
+                        aria-label={`Konfirmasi hapus proyek ${project.title}`}
+                      >
+                        <p>
+                          Hapus &ldquo;{project.title}&rdquo; (
+                          {project.wordCount.toLocaleString('id-ID')} kata)
+                          dari cloud? Penghapusan ini tidak bisa dibatalkan,
+                          dan buku di rak perangkat ini tidak ikut terhapus.
+                        </p>
+                        <div className="account-project-confirm-actions">
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            disabled={busy}
+                            onClick={() => {
+                              setBusy(true)
+                              void deleteProject(project.id).finally(() => {
+                                setBusy(false)
+                                setConfirmingId(null)
+                              })
+                            }}
+                          >
+                            Ya, hapus
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={busy}
+                            onClick={() => setConfirmingId(null)}
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            )
-          })}
+                )
+              })}
+            </>
+          )}
         </div>
       )}
       <button
@@ -263,13 +349,25 @@ function SignedInContent() {
   )
 }
 
-function AccountContent() {
+function AccountContent({
+  onOpenBookshelf,
+}: {
+  onOpenBookshelf?: () => void
+}) {
   const user = useSyncStore((state) => state.user)
-  return user ? <SignedInContent /> : <AuthForm />
+  return user ? (
+    <SignedInContent onOpenBookshelf={onOpenBookshelf} />
+  ) : (
+    <AuthForm />
+  )
 }
 
 /** Tombol + popover akun di topbar desktop. */
-export function AccountMenu() {
+export function AccountMenu({
+  onOpenBookshelf,
+}: {
+  onOpenBookshelf?: () => void
+}) {
   const status = useSyncStore((state) => state.status)
   const user = useSyncStore((state) => state.user)
   const [open, setOpen] = useState(false)
@@ -324,7 +422,16 @@ export function AccountMenu() {
       {open && (
         <div id={panelId} className="account-panel" role="group" aria-label="Akun dan sinkronisasi">
           <p className="settings-title">Akun &amp; sinkronisasi</p>
-          <AccountContent />
+          <AccountContent
+            onOpenBookshelf={
+              onOpenBookshelf
+                ? () => {
+                    setOpen(false)
+                    onOpenBookshelf()
+                  }
+                : undefined
+            }
+          />
         </div>
       )}
     </div>
@@ -332,13 +439,17 @@ export function AccountMenu() {
 }
 
 /** Bagian akun di dalam menu hamburger HP. */
-export function AccountSection() {
+export function AccountSection({
+  onOpenBookshelf,
+}: {
+  onOpenBookshelf?: () => void
+}) {
   const status = useSyncStore((state) => state.status)
   if (status === 'disabled') return null
   return (
     <section className="account-section" aria-label="Akun dan sinkronisasi">
       <p className="settings-title">Akun &amp; sinkronisasi</p>
-      <AccountContent />
+      <AccountContent onOpenBookshelf={onOpenBookshelf} />
     </section>
   )
 }

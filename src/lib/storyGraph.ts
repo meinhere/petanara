@@ -636,6 +636,87 @@ export function edgesOfNode(graph: StoryGraph, nodeId: string): StoryEdge[] {
   return graph.edges.filter((e) => e.from === nodeId || e.to === nodeId)
 }
 
+export interface ConnectCandidate {
+  node: StoryNode
+  /** Sudah ada garis antara simpul asal dan simpul ini (arah apa pun). */
+  connected: boolean
+}
+
+export interface ConnectCandidateGroup {
+  kind: StoryNodeKind
+  candidates: ConnectCandidate[]
+}
+
+export interface ConnectCandidates {
+  /** Simpul yang baru disentuh dalam sesi ini, urut paling baru. */
+  recent: ConnectCandidate[]
+  /** Sisa kandidat berkelompok per jenis, dalam kelompok urut nama. */
+  groups: ConnectCandidateGroup[]
+  /** Jumlah kandidat yang lolos cari + filter (termasuk yang sudah terhubung). */
+  total: number
+}
+
+/**
+ * Kandidat tujuan pemilih "Hubungkan ke…": tahan skala puluhan simpul
+ * lewat cari nama + filter jenis + pengelompokan. Simpul asal tidak
+ * pernah muncul; yang sudah terhubung ditandai agar UI menonaktifkannya.
+ * `recentIds` adalah riwayat sesi (paling baru dulu), bukan data proyek;
+ * simpul yang tampil di bagian terakhir disentuh tidak diduplikat di
+ * kelompoknya.
+ */
+export function connectCandidates(
+  graph: StoryGraph,
+  sourceId: string,
+  options: {
+    query?: string
+    kind?: StoryNodeKind | 'semua'
+    recentIds?: string[]
+  } = {},
+): ConnectCandidates {
+  const q = (options.query ?? '').trim().toLowerCase()
+  const kind = options.kind ?? 'semua'
+  const connectedIds = new Set<string>()
+  for (const edge of graph.edges) {
+    if (edge.from === sourceId) connectedIds.add(edge.to)
+    else if (edge.to === sourceId) connectedIds.add(edge.from)
+  }
+  const matches = (node: StoryNode) =>
+    node.id !== sourceId &&
+    (kind === 'semua' || node.kind === kind) &&
+    (!q || node.name.toLowerCase().includes(q))
+  const toCandidate = (node: StoryNode): ConnectCandidate => ({
+    node,
+    connected: connectedIds.has(node.id),
+  })
+
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+  const recent: ConnectCandidate[] = []
+  const recentSeen = new Set<string>()
+  for (const id of options.recentIds ?? []) {
+    if (recentSeen.has(id)) continue
+    recentSeen.add(id)
+    const node = byId.get(id)
+    if (node && matches(node)) recent.push(toCandidate(node))
+    if (recent.length >= 6) break
+  }
+  const recentIds = new Set(recent.map((c) => c.node.id))
+
+  const groups: ConnectCandidateGroup[] = []
+  let total = recent.length
+  for (const groupKind of STORY_NODE_KINDS) {
+    if (kind !== 'semua' && groupKind !== kind) continue
+    const candidates = graph.nodes
+      .filter((node) => node.kind === groupKind && matches(node) && !recentIds.has(node.id))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'))
+      .map(toCandidate)
+    if (candidates.length > 0) {
+      groups.push({ kind: groupKind, candidates })
+      total += candidates.length
+    }
+  }
+  return { recent, groups, total }
+}
+
 /**
  * Ringkasan graph untuk prompt Nara: garis hubungan/tujuan/halangan
  * dalam teks deterministik, dibatasi agar prompt tidak membengkak.

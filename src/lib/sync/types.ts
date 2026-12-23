@@ -42,6 +42,8 @@ export interface ProjectSummary {
 export interface CloudProjectSummary extends ProjectSummary {
   id: string
   version: number
+  /** Sidik jari isi dokumen; baris ber-hash sama adalah duplikat identik. */
+  documentHash: string
 }
 
 /** Pilihan yang menunggu keputusan pengguna; tidak ada yang ditimpa sebelum dipilih. */
@@ -131,8 +133,13 @@ export interface LocalProjectAdapter {
    * menaruhnya di buku yang benar, bukan menimpa buku aktif lain.
    */
   applyState(state: ProjectState, cloudProjectId?: string): Promise<void>
-  /** Tempelkan buku lokal aktif ke baris cloud ini (rak buku). */
-  linkCloudProject?(cloudProjectId: string): Promise<void>
+  /**
+   * Tempelkan buku lokal yang isinya cocok dengan documentHash ke
+   * baris cloud ini (rak buku). Hash dipakai agar penempelan async
+   * yang mendarat sesudah pengguna berpindah buku tidak menempel ke
+   * buku yang salah.
+   */
+  linkCloudProject?(cloudProjectId: string, documentHash?: string): Promise<void>
 }
 
 /** Meta sinkronisasi per perangkat: proyek cloud mana yang menempel di sini. */

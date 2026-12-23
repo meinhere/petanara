@@ -353,9 +353,11 @@ export class SyncEngine {
   }
 
   private markSynced(row: CloudProject, hash: string) {
-    // Rak buku lokal menempelkan buku aktif ke baris ini agar
-    // berpindah buku nanti tahu kaitan cloud masing-masing.
-    void this.local.linkCloudProject?.(row.id).catch(() => undefined)
+    // Rak buku lokal menempelkan buku yang isinya cocok dengan hash
+    // ini ke baris tersebut agar berpindah buku nanti tahu kaitan
+    // cloud masing-masing — bukan sekadar buku aktif saat penempelan
+    // async ini mendarat, yang bisa sudah berganti.
+    void this.local.linkCloudProject?.(row.id, hash).catch(() => undefined)
     this.setMeta({
       userId: row.ownerId,
       projectId: row.id,
@@ -594,19 +596,32 @@ export class SyncEngine {
           return
         }
         // both: versi perangkat ini menjadi proyek cloud terpisah dan
-        // tetap aktif di sini; versi cloud lama bisa dipilih dari daftar.
-        const created = await this.client.createProject(
-          user.id,
-          projectTitle(localState),
-          localState,
-        )
-        this.cloudCache = [...this.cloudCache, created]
+        // tetap aktif di sini; versi cloud lama bisa dipilih dari
+        // daftar. Bila baris ber-isi identik sudah ada (mis. pilihan
+        // yang sama pernah diambil di tab lain), baris itu diadopsi —
+        // jangan membuat duplikat baru setiap kali.
+        this.cloudCache = await this.client.listProjects(user.id)
         this.refreshSummaries()
+        const identical = this.cloudCache.find((row) =>
+          documentsEqual(localState, row.document),
+        )
+        const created =
+          identical ??
+          (await this.client.createProject(
+            user.id,
+            projectTitle(localState),
+            localState,
+          ))
+        if (!identical) {
+          this.cloudCache = [...this.cloudCache, created]
+          this.refreshSummaries()
+        }
         this.pendingCloudId = null
         this.emit({
           pendingChoice: null,
-          notice:
-            'Kedua versi tersimpan sebagai proyek terpisah. Kamu bisa berpindah proyek dari panel akun.',
+          notice: identical
+            ? 'Versi perangkat ini sudah ada di cloud sebagai baris yang sama, jadi tidak dibuat duplikat baru.'
+            : 'Kedua versi tersimpan sebagai proyek terpisah. Buku-bukunya ada di Rak buku; salinan cloud lain bisa dibuka dari menu Akun.',
         })
         this.markSynced(created, documentHash(localState))
       } catch (error) {
@@ -694,6 +709,13 @@ export class SyncEngine {
         return
       }
 
+      if (documentsEqual(localState, cloudRow.document)) {
+        // Tab/perangkat lain sudah mendorong isi yang sama persis:
+        // adopsi versi cloud-nya, jangan membuat salinan konflik.
+        this.markSynced(cloudRow, localHash)
+        return
+      }
+
       await this.client.insertVersion(
         cloudRow.id,
         user.id,
@@ -739,14 +761,33 @@ export class SyncEngine {
   private async saveConflictCopy(user: SyncUser, cloudRow: CloudProject) {
     if (!this.client) return
     const localState = this.local.getState()
-    const title = conflictCopyTitle(localState, this.now())
-    const copy = await this.client.createProject(user.id, title, localState)
-    this.cloudCache = [...this.cloudCache, copy]
+    if (documentsEqual(localState, cloudRow.document)) {
+      // Isi sama persis dengan cloud: bukan konflik, cukup adopsi.
+      await this.applyCloudRow(cloudRow)
+      return
+    }
+    // Antiduplikat salinan: tabrakan yang sama bisa berulang di
+    // banyak tab/perangkat. Bila baris ber-isi identik dengan versi
+    // lokal sudah ada di cloud, pakai baris itu — jangan beranak.
+    this.cloudCache = await this.client.listProjects(user.id)
     this.refreshSummaries()
+    const existing = this.cloudCache.find((row) =>
+      documentsEqual(localState, row.document),
+    )
+    const title = existing
+      ? summarizeCloudProject(existing).title
+      : conflictCopyTitle(localState, this.now())
+    if (!existing) {
+      const copy = await this.client.createProject(user.id, title, localState)
+      this.cloudCache = [...this.cloudCache, copy]
+      this.refreshSummaries()
+    }
     await this.applyCloudRow(cloudRow)
     this.emit({
       status: 'conflict',
-      notice: `Perangkat lain mengubah proyek ini saat kamu juga menulis. Versi perangkat ini tersimpan sebagai "${title}" dan bisa dibuka dari panel akun.`,
+      notice: existing
+        ? `Perangkat lain mengubah proyek ini saat kamu juga menulis. Versi perangkat ini sudah tersimpan sebagai "${title}", jadi tidak dibuat salinan baru.`
+        : `Perangkat lain mengubah proyek ini saat kamu juga menulis. Versi perangkat ini tersimpan sebagai "${title}" dan bisa dibuka dari menu Akun.`,
     })
   }
 
@@ -895,6 +936,19 @@ export class SyncEngine {
         }
         if (documentsEqual(localState, row.document)) {
           this.markSynced(row, documentHash(localState))
+          return
+        }
+        // Kaitan buku ini mungkin basi (barisnya sudah berganti lewat
+        // pilihan konflik di tab lain). Bila ada baris lain yang
+        // isinya identik dengan buku lokal, itulah barisnya yang
+        // sebenarnya: adopsi dan perbaiki kaitan, tanpa dialog dan
+        // tanpa baris baru.
+        const identical = this.cloudCache.find(
+          (item) =>
+            item.id !== row.id && documentsEqual(localState, item.document),
+        )
+        if (identical) {
+          this.markSynced(identical, documentHash(localState))
           return
         }
         this.meta = {

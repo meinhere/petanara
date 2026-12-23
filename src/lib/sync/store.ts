@@ -80,8 +80,8 @@ function ensureEngine(): Promise<SyncEngine> {
           getState: () => useAppStore.getState().data,
           applyState: (state, cloudProjectId) =>
             useAppStore.getState().applySyncedData(state, cloudProjectId),
-          linkCloudProject: async (cloudProjectId) => {
-            await repository.setActiveCloudProjectId(cloudProjectId)
+          linkCloudProject: async (cloudProjectId, hash) => {
+            await repository.linkCloudProjectToBook(cloudProjectId, hash)
             await useAppStore.getState().refreshBooks()
           },
         },

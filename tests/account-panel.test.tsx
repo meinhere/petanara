@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountMenu, AccountSection, SyncOverlays } from '../src/components/AccountPanel'
 import { useSyncStore } from '../src/lib/sync/store'
+import { useAppStore } from '../src/lib/store'
 
 const initial = useSyncStore.getState()
 
@@ -19,6 +20,7 @@ beforeEach(() => {
     projects: [],
     activeProjectId: null,
   })
+  useAppStore.setState({ books: [] })
 })
 
 describe('panel akun V2.0', () => {
@@ -82,6 +84,7 @@ describe('panel akun V2.0', () => {
         cloud: {
           id: 'cloud-1',
           version: 3,
+          documentHash: 'hash-cloud',
           title: 'Versi Cloud',
           wordCount: 2000,
           completedStages: 7,
@@ -110,6 +113,7 @@ describe('panel akun V2.0', () => {
       completedStages: 7,
       updatedAt: '2026-12-22T08:58:00.000Z',
       version: 1,
+      documentHash: 'hash-duplikat',
     }
     useSyncStore.setState({
       status: 'synced',
@@ -149,5 +153,60 @@ describe('panel akun V2.0', () => {
     expect(screen.getByText(/salinan konflik/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /mengerti/i }))
     expect(dismissNotice).toHaveBeenCalled()
+  })
+})
+
+describe('panel akun terhubung ke rak buku', () => {
+  it('baris terhubung rak diringkas, salinan luar rak berlabel identik', async () => {
+    const onOpenBookshelf = vi.fn()
+    useAppStore.setState({
+      books: [
+        {
+          id: 'buku-1',
+          title: 'Pemburu Naga dan Pasangan Jiwa',
+          wordCount: 11603,
+          completedStages: 8,
+          updatedAt: '2026-12-23T06:30:00.000Z',
+          cloudProjectId: 'cloud-rak',
+          active: true,
+          coverSpine: null,
+        },
+      ],
+    })
+    useSyncStore.setState({
+      status: 'synced',
+      user: { id: 'user-1', email: 'sabil@example.com' },
+      projects: [
+        {
+          id: 'cloud-rak',
+          version: 9,
+          documentHash: 'hash-sama',
+          title: 'Pemburu Naga dan Pasangan Jiwa',
+          wordCount: 11603,
+          completedStages: 8,
+          updatedAt: '2026-12-23T06:30:00.000Z',
+        },
+        {
+          id: 'cloud-duplikat-lama',
+          version: 1,
+          documentHash: 'hash-sama',
+          title: 'Pemburu Naga di Atas Awan',
+          wordCount: 11603,
+          completedStages: 8,
+          updatedAt: '2026-12-22T08:58:00.000Z',
+        },
+      ],
+      activeProjectId: 'cloud-rak',
+    })
+    render(<AccountSection onOpenBookshelf={onOpenBookshelf} />)
+    // Buku rak tidak diulang sebagai daftar terpisah; cukup ringkasan.
+    expect(screen.getByText(/1 buku di rak perangkat ini/)).toBeInTheDocument()
+    expect(screen.getByText(/2 baris di cloud/)).toBeInTheDocument()
+    expect(screen.queryByText('Proyek di cloud')).not.toBeInTheDocument()
+    // Salinan luar rak tampil dengan label duplikat identik yang aman.
+    expect(screen.getByText('Salinan cloud di luar rak')).toBeInTheDocument()
+    expect(screen.getByText(/isi identik dengan buku yang sudah ada di rak/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /buka rak buku/i }))
+    expect(onOpenBookshelf).toHaveBeenCalled()
   })
 })

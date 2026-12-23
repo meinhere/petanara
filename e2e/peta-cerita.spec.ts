@@ -111,11 +111,25 @@ test('peta cerita graph tokoh tujuan halangan', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: 'Tujuan & halangan' })).toBeVisible()
   await expect(page.getByLabel('Keahlian')).toBeVisible()
   await page.getByLabel('Keahlian').fill('Membaca jejak dan memasang jerat')
-  await page.getByLabel('Hubungkan ke…').selectOption({ label: 'Tujuan — Melindungi Kael' })
-  await page.getByLabel('Jenis garis baru').selectOption('tujuan')
-  await page.getByLabel('Label garis baru').fill('mengejar')
-  await page.getByRole('button', { name: 'Hubungkan', exact: true }).click()
+  // Di HP kartu profil full screen, bukan bottom sheet separuh.
+  if (testInfo.project.name.includes('mobile')) {
+    const cardBox = await page.locator('.story-node-card').boundingBox()
+    const viewport = page.viewportSize()!
+    expect(cardBox?.width).toBeGreaterThanOrEqual(viewport.width - 1)
+    expect(cardBox?.height).toBeGreaterThanOrEqual(viewport.height - 1)
+  }
+  // Pemilih simpul: cari + filter jenis, lalu hubungkan.
+  await page.getByRole('button', { name: 'Hubungkan ke…' }).click()
+  await expect(page.getByRole('dialog', { name: /Hubungkan Arka/ })).toBeVisible()
+  await expect(page.getByText('Terakhir disentuh')).toBeVisible()
+  await page.getByLabel('Cari nama simpul tujuan').fill('tidak-ada')
+  await expect(page.getByText(/Tidak ada simpul bernama/)).toBeVisible()
+  await page.getByLabel('Cari nama simpul tujuan').fill('Melindungi')
+  await page.getByRole('group', { name: 'Filter jenis simpul tujuan' }).getByRole('button', { name: '◎ Tujuan' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Melindungi Kael/ }).click()
   await expect(page.getByText('6 simpul · 2 garis')).toBeVisible()
+  // Label garis diisi di kartu sesudah garis dibuat.
+  await page.getByLabel(/Label garis ke Melindungi Kael/).fill('mengejar')
   await page.getByRole('button', { name: /Tutup kartu/ }).click()
 
   // Tambah halangan.
