@@ -4061,6 +4061,14 @@ textarea.input {
   background: var(--surface);
 }
 
+.nara-diagnostik {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-label);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .nara-state {
   margin: 0;
   font-size: var(--text-small);

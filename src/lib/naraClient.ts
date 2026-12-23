@@ -24,10 +24,18 @@ export type NaraErrorCode =
 export class NaraClientError extends Error {
   code: NaraErrorCode
   kreditTersisa?: number
-  constructor(code: NaraErrorCode, message: string, kreditTersisa?: number) {
+  /** Ringkasan diagnostik aman dari Edge Function (tanpa kunci/naskah). */
+  diagnostik?: string
+  constructor(
+    code: NaraErrorCode,
+    message: string,
+    kreditTersisa?: number,
+    diagnostik?: string,
+  ) {
     super(message)
     this.code = code
     this.kreditTersisa = kreditTersisa
+    this.diagnostik = diagnostik
   }
 }
 
@@ -93,6 +101,10 @@ export async function callNara(payload: NaraRequestPayload): Promise<NaraCallRes
     const pesan = typeof body?.pesan === 'string' ? body.pesan : ''
     const kredit =
       typeof body?.kredit_tersisa === 'number' ? body.kredit_tersisa : undefined
+    const diagnostik =
+      typeof body?.diagnostik === 'string' && body.diagnostik.trim()
+        ? body.diagnostik.trim().slice(0, 400)
+        : undefined
     if (code === 'kuota-habis') {
       throw new NaraClientError(
         'kuota-habis',
@@ -117,6 +129,7 @@ export async function callNara(payload: NaraRequestPayload): Promise<NaraCallRes
       'penyedia-gagal',
       pesan || 'Penyedia AI sedang tidak bisa menjawab. Coba lagi sebentar, atau gunakan salin-prompt.',
       kredit,
+      diagnostik,
     )
   }
 

@@ -14,10 +14,12 @@ Jangan pernah menaruhnya di frontend, repo, atau chat.
 1. Daftar di https://dash.cloudflare.com/sign-up (email + kata sandi).
 2. Di dashboard, catat **Account ID**: halaman utama akun menampilkan
    Account ID di sisi kanan (atau Workers & Pages → ringkasan akun).
-3. Buat token: **My Profile → API Tokens → Create Token**, pakai
-   template **Workers AI** bila tersedia; bila membuat manual, beri
-   izin **Account → Workers AI → Read** (cukup untuk menjalankan
-   model). Salin tokennya — hanya ditampilkan sekali.
+3. Buat token dari halaman **Workers AI → Use REST API → Create a
+   Workers AI API Token** (izin terisi otomatis **Workers AI Read +
+   Edit** — keduanya perlu untuk menjalankan model lewat REST).
+   Bila membuat manual lewat **My Profile → API Tokens**, beri izin
+   **Account → Workers AI → Read** dan **Account → Workers AI →
+   Edit**. Salin tokennya — hanya ditampilkan sekali.
 
 ## 2. (Opsional, cadangan) Akun Groq + API key
 
@@ -81,6 +83,15 @@ disediakan otomatis oleh Supabase — tidak perlu diisi.
    0002 sudah Run, fungsi bernama persis `nara`, dan secret terisi
    tanpa spasi. Bila "kuota habis", jatah gratis penyedia hari itu
    memang habis — salin-prompt tetap bisa dipakai.
+5. Bila penyedia gagal, panel menampilkan baris kecil
+   **Diagnostik:** berisi penyedia, model, status HTTP/kode error,
+   atau alasan format (mis. "Cloudflare HTTP 401 · kode 10000",
+   "Cloudflare: jawaban bukan JSON", "timeout"). Baris itu aman
+   dilaporkan apa adanya — tidak memuat kunci atau naskah. Arti
+   cepat: HTTP 401/403 = token/account ID/izin token; HTTP 429 =
+   jatah gratis penyedia habis; jawaban bukan JSON/laporan tidak
+   valid = model menjawab di luar format (satu percobaan perbaikan
+   otomatis sudah dilakukan); timeout = penyedia lambat.
 
 ## Catatan jujur
 

@@ -9,6 +9,11 @@
 // SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY
 // disediakan otomatis oleh Supabase. Panduan: docs/NARA-SETUP.md.
 
+declare const Deno: {
+  env: { get(name: string): string | undefined }
+  serve(handler: (req: Request) => Promise<Response>): void
+}
+
 const DAILY_CREDITS = 150
 
 // Kredit per aksi: tanya bebas/obrolan tahap 1, analisis bab 3,
@@ -161,7 +166,7 @@ function userPrompt(
   ].join('\n')
 }
 
-function extractJsonObject(text: string): Record<string, unknown> | null {
+export function extractJsonObject(text: string): Record<string, unknown> | null {
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start < 0 || end <= start) return null
@@ -175,11 +180,148 @@ function extractJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-function validReport(value: Record<string, unknown> | null): boolean {
-  return Boolean(
-    value && typeof value.ringkasan === 'string' && value.ringkasan.trim(),
-  )
+/**
+ * Normalisasi laporan model secara aman: ringkasan wajib ada,
+ * temuan/pertanyaan/usulan_fakta yang hilang atau bukan array
+ * menjadi array kosong. Ini jalur hemat pertama sebelum percobaan
+ * perbaikan berbayar token di bawah.
+ */
+export function normalizeProviderReport(
+  value: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (!value || typeof value.ringkasan !== 'string' || !value.ringkasan.trim()) {
+    return null
+  }
+  return {
+    ...value,
+    ringkasan: value.ringkasan.trim(),
+    temuan: Array.isArray(value.temuan) ? value.temuan : [],
+    pertanyaan: Array.isArray(value.pertanyaan) ? value.pertanyaan : [],
+    usulan_fakta: Array.isArray(value.usulan_fakta) ? value.usulan_fakta : [],
+  }
 }
+
+/** Kandidat jawaban model: teks, objek JSON langsung, atau kosong. */
+export type ProviderCandidate =
+  | { jenis: 'objek'; nilai: Record<string, unknown> }
+  | { jenis: 'teks'; nilai: string }
+  | { jenis: 'kosong'; alasan: string }
+
+export function parseProviderCandidate(
+  candidate: ProviderCandidate,
+): { report: Record<string, unknown> } | { alasan: string } {
+  if (candidate.jenis === 'kosong') return { alasan: candidate.alasan }
+  const parsed =
+    candidate.jenis === 'objek' ? candidate.nilai : extractJsonObject(candidate.nilai)
+  if (!parsed) {
+    return {
+      alasan:
+        candidate.jenis === 'teks' && candidate.nilai.trim()
+          ? 'jawaban bukan JSON'
+          : 'respons-kosong',
+    }
+  }
+  const report = normalizeProviderReport(parsed)
+  return report ? { report } : { alasan: 'laporan-tidak-valid (ringkasan kosong)' }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function candidateFromContent(content: unknown): ProviderCandidate {
+  if (isRecord(content)) return { jenis: 'objek', nilai: content }
+  if (typeof content === 'string' && content.trim()) {
+    return { jenis: 'teks', nilai: content }
+  }
+  return { jenis: 'kosong', alasan: 'respons-kosong' }
+}
+
+/**
+ * Bentuk respons Cloudflare Workers AI REST: result.response
+ * (teks, atau objek JSON langsung pada JSON Mode) atau
+ * result.choices[0].message.content (model gaya OpenAI seperti
+ * Gemma 4). Reasoning/thinking tidak pernah dianggap jawaban.
+ */
+export function cloudflareCandidate(body: unknown): ProviderCandidate {
+  const result = isRecord(body) && isRecord(body.result) ? body.result : null
+  if (!result) return { jenis: 'kosong', alasan: 'respons-kosong (tanpa result)' }
+  const fromResponse = candidateFromContent(result.response)
+  if (fromResponse.jenis !== 'kosong') return fromResponse
+  const choices = Array.isArray(result.choices) ? result.choices : []
+  const message =
+    choices.length && isRecord(choices[0]) && isRecord(choices[0].message)
+      ? choices[0].message
+      : null
+  if (message) {
+    const fromContent = candidateFromContent(message.content)
+    if (fromContent.jenis !== 'kosong') return fromContent
+    if (typeof message.reasoning_content === 'string' && message.reasoning_content.trim()) {
+      return { jenis: 'kosong', alasan: 'respons-kosong (hanya reasoning, tanpa jawaban)' }
+    }
+  }
+  return { jenis: 'kosong', alasan: 'respons-kosong' }
+}
+
+export function groqCandidate(body: unknown): ProviderCandidate {
+  const choices = isRecord(body) && Array.isArray(body.choices) ? body.choices : []
+  const message =
+    choices.length && isRecord(choices[0]) && isRecord(choices[0].message)
+      ? choices[0].message
+      : null
+  return message
+    ? candidateFromContent(message.content)
+    : { jenis: 'kosong', alasan: 'respons-kosong' }
+}
+
+function sanitizeDiagnosticText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, 160)
+}
+
+/**
+ * Ringkasan diagnostik aman dari error HTTP penyedia: nama penyedia,
+ * model, status, dan kode/pesan error penyedia. Tidak pernah memuat
+ * kunci, prompt, atau isi naskah.
+ */
+export function providerHttpDiagnostic(
+  penyedia: string,
+  model: string,
+  status: number,
+  body: unknown,
+): string {
+  let kode = ''
+  let pesan = ''
+  if (isRecord(body)) {
+    const errors = Array.isArray(body.errors) ? body.errors : []
+    const first = errors.length && isRecord(errors[0]) ? errors[0] : null
+    if (first) {
+      if (typeof first.code === 'number' || typeof first.code === 'string') {
+        kode = String(first.code)
+      }
+      if (typeof first.message === 'string') pesan = first.message
+    }
+    if (!kode && isRecord(body.error)) {
+      if (typeof body.error.code === 'string') kode = body.error.code
+      if (typeof body.error.message === 'string') pesan = body.error.message
+    }
+  }
+  const parts = [`${penyedia} HTTP ${status}`, `model ${model}`]
+  if (kode) parts.push(`kode ${sanitizeDiagnosticText(kode)}`)
+  if (pesan) parts.push(sanitizeDiagnosticText(pesan))
+  return parts.join(' · ')
+}
+
+function logDiagnostic(diagnostik: string): void {
+  console.error(`[nara] ${diagnostik}`)
+}
+
+type ProviderOutcome =
+  | { ok: true; report: Record<string, unknown>; penyedia: string }
+  | { ok: false; diagnostik: string }
+
+type RawOutcome =
+  | { ok: true; candidate: ProviderCandidate }
+  | { ok: false; diagnostik: string }
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController()
@@ -191,48 +333,138 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
+function fetchFailureDiagnostic(penyedia: string, model: string, err: unknown): string {
+  const name = err instanceof Error ? err.name : ''
+  return name === 'AbortError' || name === 'TimeoutError'
+    ? `${penyedia}: timeout ${LIMITS.providerTimeoutMs / 1000} detik · model ${model}`
+    : `${penyedia}: gagal jaringan · model ${model}`
+}
+
+/**
+ * Badan permintaan Cloudflare. Catatan verifikasi dokumentasi resmi
+ * (23 Des 2026): JSON Mode response_format hanya didukung daftar
+ * model tertentu dan kedua model Nara tidak ada di daftar itu, jadi
+ * parameter itu TIDAK dikirim. Gemma 4 punya mode thinking;
+ * chat_template_kwargs.enable_thinking=false adalah cara resmi
+ * mematikannya agar token keluaran tidak habis untuk reasoning.
+ * SEA-LION tidak didokumentasikan menerima parameter itu, jadi
+ * tidak dikirim ke sana.
+ */
+export function cloudflareRequestBody(
+  model: string,
+  system: string,
+  user: string,
+  maxTokens: number = LIMITS.maxOutputTokens,
+): Record<string, unknown> {
+  return {
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    max_tokens: maxTokens,
+    temperature: 0.4,
+    ...(model.includes('gemma-4')
+      ? { chat_template_kwargs: { enable_thinking: false } }
+      : {}),
+  }
+}
+
+const REPAIR_SYSTEM =
+  'Ubah teks pengguna menjadi SATU objek JSON valid saja, tanpa teks lain, berbentuk {"ringkasan":"...","temuan":[{"kategori":"...","keparahan":"tinggi|sedang|rendah","bukti":"...","saran":"..."}],"pertanyaan":["..."],"usulan_fakta":[{"jenis":"node|edge|catatan","isi":"..."}]}. Pertahankan isi teks aslinya; jangan menambah fakta baru.'
+
+/**
+ * Satu percobaan perbaikan bila jawaban bukan JSON/laporan valid.
+ * Dipilih sesudah normalisasi gratis gagal: lebih andal daripada
+ * membuang jawaban model, dan hanya terjadi pada kegagalan format
+ * (bukan setiap panggilan), jadi hemat jatah gratis.
+ */
+async function withRepair(
+  penyedia: string,
+  model: string,
+  candidate: ProviderCandidate,
+  repair: (system: string, user: string) => Promise<RawOutcome>,
+): Promise<ProviderOutcome> {
+  const first = parseProviderCandidate(candidate)
+  if ('report' in first) {
+    return { ok: true, report: first.report, penyedia: `${penyedia} · ${model}` }
+  }
+  const rawText =
+    candidate.jenis === 'teks'
+      ? candidate.nilai
+      : candidate.jenis === 'objek'
+        ? JSON.stringify(candidate.nilai)
+        : ''
+  if (!rawText.trim()) {
+    const diagnostik = `${penyedia}: ${first.alasan} · model ${model}`
+    logDiagnostic(diagnostik)
+    return { ok: false, diagnostik }
+  }
+  const repaired = await repair(REPAIR_SYSTEM, rawText.slice(0, 6_000))
+  if (!repaired.ok) {
+    const diagnostik = `${penyedia}: ${first.alasan}; perbaikan gagal (${repaired.diagnostik})`
+    logDiagnostic(diagnostik)
+    return { ok: false, diagnostik }
+  }
+  const second = parseProviderCandidate(repaired.candidate)
+  if ('report' in second) {
+    return { ok: true, report: second.report, penyedia: `${penyedia} · ${model}` }
+  }
+  const diagnostik = `${penyedia}: ${first.alasan}; perbaikan tetap ${second.alasan} · model ${model}`
+  logDiagnostic(diagnostik)
+  return { ok: false, diagnostik }
+}
+
 /** Cloudflare Workers AI REST (utama: gratis, tanpa latih data). */
 async function callCloudflare(
   berat: boolean,
   system: string,
   user: string,
-): Promise<{ report: Record<string, unknown>; penyedia: string } | null> {
+): Promise<ProviderOutcome> {
   const accountId = env('CLOUDFLARE_ACCOUNT_ID')
   const token = env('CLOUDFLARE_API_TOKEN')
-  if (!accountId || !token) return null
   const model = berat
     ? env('NARA_MODEL_HEAVY') || '@cf/aisingapore/gemma-sea-lion-v4-27b-it'
     : env('NARA_MODEL_DAILY') || '@cf/google/gemma-4-26b-a4b-it'
-  const res = await fetchWithTimeout(
-    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        max_tokens: LIMITS.maxOutputTokens,
-        temperature: 0.4,
-      }),
-    },
+  if (!accountId || !token) {
+    return { ok: false, diagnostik: 'Cloudflare: tidak dikonfigurasi' }
+  }
+  const raw = async (sys: string, usr: string, maxTokens?: number): Promise<RawOutcome> => {
+    let res: Response
+    try {
+      res = await fetchWithTimeout(
+        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(cloudflareRequestBody(model, sys, usr, maxTokens)),
+        },
+      )
+    } catch (err) {
+      const diagnostik = fetchFailureDiagnostic('Cloudflare', model, err)
+      logDiagnostic(diagnostik)
+      return { ok: false, diagnostik }
+    }
+    const body = (await res.json().catch(() => null)) as unknown
+    if (!res.ok) {
+      const diagnostik = providerHttpDiagnostic('Cloudflare', model, res.status, body)
+      logDiagnostic(diagnostik)
+      return { ok: false, diagnostik }
+    }
+    if (body === null) {
+      const diagnostik = `Cloudflare: badan respons bukan JSON · model ${model}`
+      logDiagnostic(diagnostik)
+      return { ok: false, diagnostik }
+    }
+    return { ok: true, candidate: cloudflareCandidate(body) }
+  }
+  const first = await raw(system, user)
+  if (!first.ok) return first
+  return withRepair('Cloudflare', model, first.candidate, (sys, usr) =>
+    raw(sys, usr, 1_200),
   )
-  if (!res.ok) return null
-  const body = (await res.json().catch(() => null)) as {
-    result?: { response?: unknown; choices?: { message?: { content?: unknown } }[] }
-  } | null
-  const text =
-    typeof body?.result?.response === 'string'
-      ? body.result.response
-      : typeof body?.result?.choices?.[0]?.message?.content === 'string'
-        ? body.result.choices[0].message.content
-        : ''
-  const report = extractJsonObject(text)
-  return validReport(report) ? { report: report!, penyedia: `Cloudflare · ${model}` } : null
 }
 
 const REPORT_SCHEMA = {
@@ -282,46 +514,61 @@ const REPORT_SCHEMA = {
 }
 
 /** Groq (cadangan: gpt-oss-120b, JSON strict). */
-async function callGroq(
-  system: string,
-  user: string,
-): Promise<{ report: Record<string, unknown>; penyedia: string } | null> {
+async function callGroq(system: string, user: string): Promise<ProviderOutcome> {
   const apiKey = env('GROQ_API_KEY')
-  if (!apiKey) return null
   const model = env('GROQ_MODEL') || 'openai/gpt-oss-120b'
-  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      max_tokens: LIMITS.maxOutputTokens,
-      temperature: 0.4,
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: 'laporan_nara', strict: true, schema: REPORT_SCHEMA },
-      },
-    }),
-  })
-  if (!res.ok) return null
-  const body = (await res.json().catch(() => null)) as {
-    choices?: { message?: { content?: unknown } }[]
-  } | null
-  const text =
-    typeof body?.choices?.[0]?.message?.content === 'string'
-      ? body.choices[0].message.content
-      : ''
-  const report = extractJsonObject(text)
-  return validReport(report) ? { report: report!, penyedia: `Groq · ${model}` } : null
+  if (!apiKey) return { ok: false, diagnostik: 'Groq: tidak dikonfigurasi' }
+  const raw = async (sys: string, usr: string, strict: boolean): Promise<RawOutcome> => {
+    let res: Response
+    try {
+      res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: usr },
+          ],
+          max_tokens: LIMITS.maxOutputTokens,
+          temperature: 0.4,
+          ...(strict
+            ? {
+                response_format: {
+                  type: 'json_schema',
+                  json_schema: { name: 'laporan_nara', strict: true, schema: REPORT_SCHEMA },
+                },
+              }
+            : {}),
+        }),
+      })
+    } catch (err) {
+      const diagnostik = fetchFailureDiagnostic('Groq', model, err)
+      logDiagnostic(diagnostik)
+      return { ok: false, diagnostik }
+    }
+    const body = (await res.json().catch(() => null)) as unknown
+    if (!res.ok) {
+      const diagnostik = providerHttpDiagnostic('Groq', model, res.status, body)
+      logDiagnostic(diagnostik)
+      return { ok: false, diagnostik }
+    }
+    if (body === null) {
+      const diagnostik = `Groq: badan respons bukan JSON · model ${model}`
+      logDiagnostic(diagnostik)
+      return { ok: false, diagnostik }
+    }
+    return { ok: true, candidate: groqCandidate(body) }
+  }
+  const first = await raw(system, user, true)
+  if (!first.ok) return first
+  return withRepair('Groq', model, first.candidate, (sys, usr) => raw(sys, usr, false))
 }
 
-Deno.serve(async (req: Request) => {
+async function handleNaraRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') {
     return json({ code: 'metode-salah', pesan: 'Hanya POST.' }, 405)
@@ -419,17 +666,18 @@ Deno.serve(async (req: Request) => {
     konteksFokus,
     pertanyaan,
   )
+  const diagnostik: string[] = []
   let result: { report: Record<string, unknown>; penyedia: string } | null = null
-  try {
-    result = await callCloudflare(action.berat, SYSTEM_PROMPT, prompt)
-  } catch {
-    // Lanjut ke cadangan Groq di bawah.
-  }
-  if (!result) {
-    try {
-      result = await callGroq(SYSTEM_PROMPT, prompt)
-    } catch {
-      // Kedua penyedia gagal; kredit dikembalikan di bawah.
+  const cloudflare = await callCloudflare(action.berat, SYSTEM_PROMPT, prompt)
+  if (cloudflare.ok) {
+    result = cloudflare
+  } else {
+    diagnostik.push(cloudflare.diagnostik)
+    const groq = await callGroq(SYSTEM_PROMPT, prompt)
+    if (groq.ok) {
+      result = groq
+    } else {
+      diagnostik.push(groq.diagnostik)
     }
   }
 
@@ -445,6 +693,7 @@ Deno.serve(async (req: Request) => {
         code: 'penyedia-gagal',
         pesan:
           'Penyedia AI gratis sedang tidak bisa menjawab (kuota/gangguan). Kreditmu tidak terpotong. Coba lagi sebentar, atau gunakan salin-prompt.',
+        diagnostik: diagnostik.join(' | '),
         kredit_tersisa: sisaRefund ?? sisa + action.kredit,
       },
       503,
@@ -456,4 +705,8 @@ Deno.serve(async (req: Request) => {
     kredit_tersisa: sisa,
     penyedia: result.penyedia,
   })
-})
+}
+
+if (typeof Deno !== 'undefined') {
+  Deno.serve(handleNaraRequest)
+}

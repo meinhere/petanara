@@ -224,4 +224,38 @@ describe('klien Nara dengan transport mock', () => {
       setNaraTransportForTests(null)
     }
   })
+
+  it('penyedia gagal meneruskan diagnostik aman dari Edge Function', async () => {
+    setNaraTransportForTests(async () => ({
+      data: null,
+      error: {
+        context: new Response(
+          JSON.stringify({
+            code: 'penyedia-gagal',
+            pesan: 'Penyedia AI gratis sedang tidak bisa menjawab.',
+            diagnostik:
+              'Cloudflare HTTP 401 · model @cf/google/gemma-4-26b-a4b-it · kode 10000 | Groq: tidak dikonfigurasi',
+            kredit_tersisa: 150,
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        ),
+      },
+    }))
+    try {
+      await expect(
+        callNara({
+          aksi: 'analisis-bab',
+          konteksLabel: 'Bab 1',
+          konteksProyek: 'proyek',
+          konteksFokus: 'bab',
+        }),
+      ).rejects.toMatchObject({
+        code: 'penyedia-gagal',
+        kreditTersisa: 150,
+        diagnostik: expect.stringContaining('Cloudflare HTTP 401'),
+      })
+    } finally {
+      setNaraTransportForTests(null)
+    }
+  })
 })

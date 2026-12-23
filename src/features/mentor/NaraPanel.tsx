@@ -132,6 +132,7 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
   const user = useSyncStore((state) => state.user)
   const [busyAction, setBusyAction] = useState<NaraActionId | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [diagnostik, setDiagnostik] = useState<string | null>(null)
   const [kreditInternal, setKreditInternal] = useState<number | null>(null)
   const kredit = kreditProp ?? kreditInternal
   const setKredit = (value: number) => {
@@ -152,6 +153,7 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
     if (busyAction) return
     setBusyAction(action.id)
     setError(null)
+    setDiagnostik(null)
     try {
       const payload = editor
         ? buildEditorRequest(data, editor.label, editor.judul, editor.teks, action.id, pertanyaan)
@@ -170,6 +172,7 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
     } catch (err) {
       if (err instanceof NaraClientError) {
         setError(err.message)
+        setDiagnostik(err.diagnostik ?? null)
         if (err.kreditTersisa !== undefined) setKredit(err.kreditTersisa)
       } else {
         setError('Nara sedang tidak bisa menjawab. Coba lagi sebentar.')
@@ -270,9 +273,12 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
       )}
 
       {error && (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
+        <div>
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+          {diagnostik && <p className="nara-diagnostik">Diagnostik: {diagnostik}</p>}
+        </div>
       )}
 
       {latest && <ReportCard report={latest} />}

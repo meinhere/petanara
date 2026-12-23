@@ -46,7 +46,7 @@ describe('panel Nara in-app', () => {
             },
           ],
         },
-        kredit_tersisa: 27,
+        kredit_tersisa: 147,
         penyedia: 'Cloudflare · uji',
       },
       error: null,
@@ -58,7 +58,7 @@ describe('panel Nara in-app', () => {
     await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
 
     expect(await screen.findByText('Hook kuat, taruhan belum terasa.')).toBeInTheDocument()
-    expect(screen.getByText(/Kredit tersisa 27\/30/)).toBeInTheDocument()
+    expect(screen.getByText(/Kredit tersisa 147\/150/)).toBeInTheDocument()
     expect(screen.getByText(/Darma, pemburu senior/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /Terima/ }))
@@ -87,6 +87,30 @@ describe('panel Nara in-app', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/Jatah kredit Nara hari ini habis/)
+  })
+
+  it('penyedia gagal menampilkan diagnostik kecil untuk dilaporkan', async () => {
+    setNaraTransportForTests(async () => ({
+      data: null,
+      error: {
+        context: new Response(
+          JSON.stringify({
+            code: 'penyedia-gagal',
+            pesan: 'Penyedia AI gratis sedang tidak bisa menjawab.',
+            diagnostik: 'Cloudflare: jawaban bukan JSON · model @cf/google/gemma-4-26b-a4b-it',
+            kredit_tersisa: 150,
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        ),
+      },
+    }))
+
+    render(
+      <NaraPanel editor={{ label: 'Bab 1', judul: 'Kontrak Terakhir', teks: 'Arka memburu naga.' }} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tidak bisa menjawab/)
+    expect(screen.getByText(/Diagnostik: Cloudflare: jawaban bukan JSON/)).toBeInTheDocument()
   })
 
   it('tombol ikon kanan membuka drawer, tutup dan Esc menutupnya', async () => {
