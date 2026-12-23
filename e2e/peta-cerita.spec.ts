@@ -96,30 +96,37 @@ test('peta cerita graph tokoh tujuan halangan', async ({ page }, testInfo) => {
   await expect(page.getByRole('button', { name: 'Tokoh Arka' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Tokoh Kael' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Tempat Sarang Api Terakhir' })).toBeVisible()
-  await expect(page.getByText('5 node · 1 garis')).toBeVisible()
+  await expect(page.getByText('5 simpul · 1 garis')).toBeVisible()
 
   // Tambah tujuan lalu hubungkan dari kartu Arka (jalur tombol).
-  await page.getByLabel('Jenis node baru').selectOption('tujuan')
-  await page.getByLabel('Nama node baru').fill('Melindungi Kael')
+  await page.getByLabel('Jenis simpul baru').selectOption('tujuan')
+  await page.getByLabel('Nama simpul baru').fill('Melindungi Kael')
   await page.getByRole('button', { name: 'Tambah Tujuan' }).click()
   await expect(page.getByRole('button', { name: 'Tujuan Melindungi Kael' })).toBeVisible()
 
+  await page.getByRole('button', { name: /Tutup kartu/ }).click()
   await page.getByRole('button', { name: 'Tokoh Arka' }).click()
+  // Form berkelompok dengan petunjuk pemula.
+  await expect(page.getByRole('heading', { name: 'Identitas & peran' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tujuan & halangan' })).toBeVisible()
   await expect(page.getByLabel('Keahlian')).toBeVisible()
   await page.getByLabel('Keahlian').fill('Membaca jejak dan memasang jerat')
   await page.getByLabel('Hubungkan ke…').selectOption({ label: 'Tujuan — Melindungi Kael' })
   await page.getByLabel('Jenis garis baru').selectOption('tujuan')
   await page.getByLabel('Label garis baru').fill('mengejar')
   await page.getByRole('button', { name: 'Hubungkan', exact: true }).click()
-  await expect(page.getByText('6 node · 2 garis')).toBeVisible()
+  await expect(page.getByText('6 simpul · 2 garis')).toBeVisible()
+  await page.getByRole('button', { name: /Tutup kartu/ }).click()
 
   // Tambah halangan.
-  await page.getByLabel('Jenis node baru').selectOption('halangan')
-  await page.getByLabel('Nama node baru').fill('Musim berburu pasangan jiwa')
+  await page.getByLabel('Jenis simpul baru').selectOption('halangan')
+  await page.getByLabel('Nama simpul baru').fill('Musim berburu pasangan jiwa')
   await page.getByRole('button', { name: 'Tambah Halangan' }).click()
   await expect(
     page.getByRole('button', { name: 'Halangan Musim berburu pasangan jiwa' }),
   ).toBeVisible()
+
+  await page.getByRole('button', { name: /Tutup kartu/ }).click()
 
   // Filter tempat saja: tokoh tersembunyi.
   await page.getByRole('button', { name: /Tempat/ }).first().click()
@@ -127,6 +134,18 @@ test('peta cerita graph tokoh tujuan halangan', async ({ page }, testInfo) => {
   await expect(page.getByRole('button', { name: 'Tokoh Arka' })).toBeHidden()
   await page.getByRole('button', { name: /Tempat/ }).first().click()
   await expect(page.getByRole('button', { name: 'Tokoh Arka' })).toBeVisible()
+
+  // Rapikan peta: konfirmasi dua langkah, isi & garis utuh.
+  await page.getByRole('button', { name: 'Rapikan peta' }).click()
+  await expect(page.getByText(/mengganti tata letak manualmu/)).toBeVisible()
+  await page.getByRole('button', { name: 'Ya, rapikan' }).click()
+  await expect(page.getByText(/Peta dirapikan/)).toBeVisible()
+  await expect(page.getByText('7 simpul · 2 garis')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Tokoh Arka' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Halangan Musim berburu pasangan jiwa' })).toBeVisible()
+  // Klik lagi saat sudah rapi: tidak meminta konfirmasi.
+  await page.getByRole('button', { name: 'Rapikan peta' }).click()
+  await expect(page.getByText(/Peta sudah rapi/)).toBeVisible()
 
   await page.screenshot({
     path: `verification/peta-cerita-${testInfo.project.name}.png`,
@@ -137,7 +156,7 @@ test('peta cerita graph tokoh tujuan halangan', async ({ page }, testInfo) => {
   await page.waitForTimeout(900)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Peta Cerita' })).toBeVisible()
-  await expect(page.getByText('7 node · 2 garis')).toBeVisible()
+  await expect(page.getByText('7 simpul · 2 garis')).toBeVisible()
   await page.getByRole('button', { name: 'Tokoh Arka' }).click()
   await expect(page.getByLabel('Keahlian')).toHaveValue('Membaca jejak dan memasang jerat')
 })

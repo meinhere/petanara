@@ -92,6 +92,14 @@ disediakan otomatis oleh Supabase — tidak perlu diisi.
    jatah gratis penyedia habis; jawaban bukan JSON/laporan tidak
    valid = model menjawab di luar format (satu percobaan perbaikan
    otomatis sudah dilakukan); timeout = penyedia lambat.
+   `FunctionsFetchError` = permintaan tidak sampai ke Edge Function
+   (jaringan/CORS/preflight ditolak platform, sesi kedaluwarsa, atau
+   fungsi tidak ditemukan) — log fungsi akan kosong; periksa nama
+   fungsi persis `nara`, status deploy, dan bahwa kamu masih masuk
+   akun. `FunctionsHttpError · HTTP 500 · badan respons bukan JSON`
+   = fungsi/platform gagal sebelum mengembalikan JSON kita.
+   `Edge Function error: …` = error tak terduga di dalam fungsi,
+   tercatat juga di log.
 
 ## Catatan jujur
 

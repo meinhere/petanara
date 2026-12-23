@@ -1,21 +1,33 @@
-import { useMemo, useRef, useState } from 'react'
-import { useAppStore } from '../../lib/store'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useAppStore, useMotionEnabled } from '../../lib/store'
 import {
   edgesOfNode,
   highlightSet,
+  isTidyLayout,
   PROFILE_FIELDS,
+  PROFILE_GROUPS,
   searchNodes,
   STORY_EDGE_KINDS,
   STORY_EDGE_LABELS,
   STORY_NODE_KINDS,
   STORY_NODE_LABELS,
+  tidyStoryGraph,
   visibleNodes,
+  type ProfileFieldDef,
 } from '../../lib/storyGraph'
 import type { StoryEdgeKind, StoryNode, StoryNodeKind } from '../../lib/types'
-import { BackIcon, PlusIcon, TrashIcon } from '../../components/icons'
+import {
+  BackIcon,
+  CloseIcon,
+  ListIcon,
+  MinusIcon,
+  PlusIcon,
+  TrashIcon,
+} from '../../components/icons'
 
 const NODE_W = 176
 const NODE_H = 58
+const TIDY_ANIMATION_MS = 400
 
 const KIND_ICON: Record<StoryNodeKind, string> = {
   tokoh: '◉',
@@ -45,10 +57,12 @@ function truncate(text: string, max: number): string {
 /**
  * Layar Peta Cerita: kanvas graph 2D (SVG buatan sendiri, tanpa
  * dependensi dan tanpa three.js). Geser latar untuk pan, roda tetikus
- * atau cubit dua jari untuk zoom, seret node untuk memindah (posisi
- * tersimpan saat seret selesai), seret titik tepi node ke node lain
+ * atau cubit dua jari untuk zoom, seret simpul untuk memindah (posisi
+ * tersimpan saat seret selesai), seret titik tepi simpul ke simpul lain
  * untuk menghubungkan — jalur tombol "Hubungkan ke…" selalu tersedia
- * di kartu profil untuk sentuh yang presisi.
+ * di kaki kartu profil untuk sentuh yang presisi. Tombol "Rapikan
+ * peta" menata ulang semua simpul jadi kolom per jenis (konfirmasi
+ * dua langkah), hanya posisi yang berubah.
  */
 export default function StoryGraphPage() {
   const project = useAppStore((state) => state.data.project)
@@ -56,6 +70,8 @@ export default function StoryGraphPage() {
   const addGraphNode = useAppStore((state) => state.addGraphNode)
   const updateGraphNode = useAppStore((state) => state.updateGraphNode)
   const addGraphEdge = useAppStore((state) => state.addGraphEdge)
+  const tidyGraph = useAppStore((state) => state.tidyGraph)
+  const motionEnabled = useMotionEnabled()
 
   const graph = project.storyGraph
   const [transform, setTransform] = useState<Transform>(() => ({ x: 30, y: 24, k: typeof window !== 'undefined' && window.innerWidth < 760 ? 0.62 : 0.85 }))
@@ -65,13 +81,18 @@ export default function StoryGraphPage() {
   const [newKind, setNewKind] = useState<StoryNodeKind>('tokoh')
   const [newName, setNewName] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
-  // Posisi node selama seret: lokal dulu, disimpan sekali saat lepas.
+  // Posisi simpul selama seret: lokal dulu, disimpan sekali saat lepas.
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null)
   const [connectLine, setConnectLine] = useState<{ from: string; x: number; y: number } | null>(null)
+  // Konfirmasi dua langkah Rapikan + posisi perantara selama animasi.
+  const [confirmTidy, setConfirmTidy] = useState(false)
+  const [animPos, setAnimPos] = useState<Record<string, { x: number; y: number }> | null>(null)
 
   const svgRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<DragState>(null)
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
+  const tidyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const animFrameRef = useRef<number | null>(null)
 
   const shown = useMemo(() => visibleNodes(graph, filterKinds), [graph, filterKinds])
   const shownIds = useMemo(() => new Set(shown.map((n) => n.id)), [shown])
@@ -80,7 +101,31 @@ export default function StoryGraphPage() {
   const results = useMemo(() => searchNodes(graph, query).slice(0, 8), [graph, query])
 
   const nodePos = (node: StoryNode) =>
-    dragPos && dragPos.id === node.id ? dragPos : node
+    animPos?.[node.id] ?? (dragPos && dragPos.id === node.id ? dragPos : node)
+
+  const cancelTidyAnimation = () => {
+    if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current)
+    animFrameRef.current = null
+    setAnimPos(null)
+  }
+
+  useEffect(
+    () => () => {
+      if (tidyTimerRef.current) clearTimeout(tidyTimerRef.current)
+      if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (confirmTidy) setConfirmTidy(false)
+      else if (selectedId) setSelectedId(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [confirmTidy, selectedId])
 
   const toWorld = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect()
@@ -102,6 +147,90 @@ export default function StoryGraphPage() {
     setSelectedId(node.id)
   }
 
+  /** Pas-kan pandangan ke semua posisi tujuan setelah rapikan. */
+  const fitToPositions = (positions: { x: number; y: number }[]) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    if (!rect || positions.length === 0) return
+    const pad = 56
+    const minX = Math.min(...positions.map((p) => p.x)) - NODE_W / 2 - pad
+    const maxX = Math.max(...positions.map((p) => p.x)) + NODE_W / 2 + pad
+    const minY = Math.min(...positions.map((p) => p.y)) - NODE_H / 2 - pad
+    const maxY = Math.max(...positions.map((p) => p.y)) + NODE_H / 2 + pad
+    // Di HP kartu profil jadi bottom sheet: pas-kan ke area di atasnya.
+    const visibleHeight =
+      window.innerWidth <= 760 && selectedId ? rect.height * 0.42 : rect.height
+    const fitK = Math.min(rect.width / (maxX - minX), visibleHeight / (maxY - minY))
+    // Lantai zoom agar label tetap terbaca pada peta besar/HP; bila
+    // lantai ini aktif, pandangan berjangkar ke kolom pertama (kiri
+    // atas) mengikuti urutan baca, sisanya digeser pengguna.
+    const floorK = window.innerWidth <= 760 ? 0.42 : 0.35
+    const k = Math.min(1.05, Math.max(floorK, fitK))
+    if (k > fitK) {
+      setTransform({ k, x: 16 - minX * k, y: 16 - minY * k })
+    } else {
+      setTransform({
+        k,
+        x: rect.width / 2 - ((minX + maxX) / 2) * k,
+        y: visibleHeight / 2 - ((minY + maxY) / 2) * k,
+      })
+    }
+  }
+
+  const handleTidy = () => {
+    if (graph.nodes.length < 2) {
+      setNotice('Tambahkan minimal dua simpul dulu, baru peta bisa dirapikan.')
+      return
+    }
+    if (!confirmTidy) {
+      if (isTidyLayout(graph)) {
+        setNotice('Peta sudah rapi: kolom per jenis, urut nama. Tidak ada yang perlu diubah.')
+        return
+      }
+      setConfirmTidy(true)
+      setNotice(
+        'Rapikan akan mengganti tata letak manualmu jadi kolom per jenis (tokoh, faksi, tempat, tujuan, halangan). Isi, nama, dan garis tidak berubah. Klik “Ya, rapikan” untuk lanjut.',
+      )
+      if (tidyTimerRef.current) clearTimeout(tidyTimerRef.current)
+      tidyTimerRef.current = setTimeout(() => setConfirmTidy(false), 6000)
+      return
+    }
+    if (tidyTimerRef.current) clearTimeout(tidyTimerRef.current)
+    setConfirmTidy(false)
+    const targets = tidyStoryGraph(graph).nodes
+    const starts = new Map(graph.nodes.map((node) => [node.id, { ...nodePos(node) }]))
+    // Satu update batch ke store (jalur simpan/sinkron yang sama
+    // dengan seret manual); animasi di bawah hanya tampilan.
+    tidyGraph()
+    fitToPositions(targets)
+    setNotice('Peta dirapikan: kolom per jenis, dalam kolom urut nama. Isi dan garis tetap utuh.')
+    if (!motionEnabled) {
+      cancelTidyAnimation()
+      return
+    }
+    let startedAt: number | null = null
+    const step = (now: number) => {
+      startedAt ??= now
+      const t = Math.min(1, (now - startedAt) / TIDY_ANIMATION_MS)
+      const eased = 1 - Math.pow(1 - t, 3)
+      if (t >= 1) {
+        animFrameRef.current = null
+        setAnimPos(null)
+        return
+      }
+      const next: Record<string, { x: number; y: number }> = {}
+      for (const target of targets) {
+        const start = starts.get(target.id) ?? target
+        next[target.id] = {
+          x: start.x + (target.x - start.x) * eased,
+          y: start.y + (target.y - start.y) * eased,
+        }
+      }
+      setAnimPos(next)
+      animFrameRef.current = requestAnimationFrame(step)
+    }
+    animFrameRef.current = requestAnimationFrame(step)
+  }
+
   const handleAddNode = () => {
     const rect = svgRef.current?.getBoundingClientRect()
     const offset = (graph.nodes.length % 5) * 36
@@ -113,7 +242,7 @@ export default function StoryGraphPage() {
       : undefined
     const id = addGraphNode(newKind, newName, center)
     if (!id) {
-      setNotice('Peta sudah mencapai batas 300 node. Hapus node yang tidak terpakai dulu.')
+      setNotice('Peta sudah mencapai batas 300 simpul. Hapus simpul yang tidak terpakai dulu.')
       return
     }
     setNotice(null)
@@ -122,6 +251,7 @@ export default function StoryGraphPage() {
   }
 
   const onPointerDown = (event: React.PointerEvent) => {
+    cancelTidyAnimation()
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
     ;(event.target as Element).setPointerCapture?.(event.pointerId)
     if (pointersRef.current.size === 2) {
@@ -135,7 +265,7 @@ export default function StoryGraphPage() {
       }
       return
     }
-    // Latar kanvas: pan. Node/port menangani pointer-nya sendiri.
+    // Latar kanvas: pan. Simpul/port menangani pointer-nya sendiri.
     dragRef.current = { type: 'pan', startX: event.clientX, startY: event.clientY, orig: transform }
   }
 
@@ -237,112 +367,129 @@ export default function StoryGraphPage() {
   return (
     <div className="story-graph-page">
       <header className="story-graph-head">
-        <button type="button" className="btn btn-ghost" onClick={closeStoryGraph}>
+        <button type="button" className="btn btn-ghost story-graph-back" onClick={closeStoryGraph}>
           <BackIcon /> Kembali
         </button>
         <h1>Peta Cerita</h1>
         <span className="story-graph-count" role="status">
-          {graph.nodes.length} node · {graph.edges.length} garis
+          {graph.nodes.length} simpul · {graph.edges.length} garis
         </span>
       </header>
 
       <div className="story-graph-toolbar">
-        <div className="story-graph-search">
-          <label className="visually-hidden" htmlFor="peta-cerita-cari">
-            Cari node
-          </label>
-          <input
-            id="peta-cerita-cari"
-            className="input"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Cari tokoh, tempat, tujuan…"
-          />
-          {results.length > 0 && (
-            <ul className="story-graph-results">
-              {results.map((node) => (
-                <li key={node.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      centerOn(node)
-                      setQuery('')
-                    }}
-                  >
-                    {KIND_ICON[node.kind]} {node.name} — {STORY_NODE_LABELS[node.kind]}
-                  </button>
-                </li>
+        <div className="story-graph-toolbar-main">
+          <div className="story-graph-search">
+            <label className="visually-hidden" htmlFor="peta-cerita-cari">
+              Cari simpul
+            </label>
+            <input
+              id="peta-cerita-cari"
+              className="input"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Cari tokoh, tempat, tujuan…"
+            />
+            {results.length > 0 && (
+              <ul className="story-graph-results">
+                {results.map((node) => (
+                  <li key={node.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        centerOn(node)
+                        setQuery('')
+                      }}
+                    >
+                      {KIND_ICON[node.kind]} {node.name} — {STORY_NODE_LABELS[node.kind]}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="story-graph-add">
+            <label className="visually-hidden" htmlFor="peta-cerita-jenis-baru">
+              Jenis simpul baru
+            </label>
+            <select
+              id="peta-cerita-jenis-baru"
+              className="input"
+              value={newKind}
+              onChange={(event) => setNewKind(event.target.value as StoryNodeKind)}
+            >
+              {STORY_NODE_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {STORY_NODE_LABELS[kind]}
+                </option>
               ))}
-            </ul>
-          )}
+            </select>
+            <label className="visually-hidden" htmlFor="peta-cerita-nama-baru">
+              Nama simpul baru
+            </label>
+            <input
+              id="peta-cerita-nama-baru"
+              className="input"
+              type="text"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') handleAddNode()
+              }}
+              placeholder={`Nama ${STORY_NODE_LABELS[newKind].toLowerCase()} baru`}
+            />
+            <button type="button" className="btn btn-secondary" onClick={handleAddNode}>
+              <PlusIcon /> Tambah {STORY_NODE_LABELS[newKind]}
+            </button>
+          </div>
         </div>
 
-        <div className="story-graph-add">
-          <label className="visually-hidden" htmlFor="peta-cerita-jenis-baru">
-            Jenis node baru
-          </label>
-          <select
-            id="peta-cerita-jenis-baru"
-            className="input"
-            value={newKind}
-            onChange={(event) => setNewKind(event.target.value as StoryNodeKind)}
-          >
+        <div className="story-graph-toolbar-sub">
+          <div className="story-graph-filters" role="group" aria-label="Filter jenis simpul">
             {STORY_NODE_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {STORY_NODE_LABELS[kind]}
-              </option>
+              <button
+                key={kind}
+                type="button"
+                className={`chip chip-${kind}${filterKinds.has(kind) ? ' chip-active' : ''}`}
+                aria-pressed={filterKinds.has(kind)}
+                onClick={() => toggleFilter(kind)}
+              >
+                {KIND_ICON[kind]} {STORY_NODE_LABELS[kind]}
+              </button>
             ))}
-          </select>
-          <label className="visually-hidden" htmlFor="peta-cerita-nama-baru">
-            Nama node baru
-          </label>
-          <input
-            id="peta-cerita-nama-baru"
-            className="input"
-            type="text"
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') handleAddNode()
-            }}
-            placeholder={`Nama ${STORY_NODE_LABELS[newKind].toLowerCase()} baru`}
-          />
-          <button type="button" className="btn btn-secondary" onClick={handleAddNode}>
-            <PlusIcon /> Tambah {STORY_NODE_LABELS[newKind]}
-          </button>
-        </div>
-
-        <div className="story-graph-filters" role="group" aria-label="Filter jenis node">
-          {STORY_NODE_KINDS.map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              className={`chip chip-${kind}${filterKinds.has(kind) ? ' chip-active' : ''}`}
-              aria-pressed={filterKinds.has(kind)}
-              onClick={() => toggleFilter(kind)}
-            >
-              {KIND_ICON[kind]} {STORY_NODE_LABELS[kind]}
-            </button>
-          ))}
-          <span className="story-graph-zoom">
+          </div>
+          <div className="story-graph-actions">
             <button
               type="button"
-              className="btn btn-ghost btn-small"
-              aria-label="Perkecil peta"
-              onClick={() => setTransform((t) => ({ ...t, k: Math.max(0.25, t.k * 0.85) }))}
+              className={`btn ${confirmTidy ? 'btn-primary' : 'btn-secondary'} story-graph-tidy`}
+              onClick={handleTidy}
+              aria-describedby="peta-cerita-rapikan-petunjuk"
             >
-              −
+              <ListIcon /> {confirmTidy ? 'Ya, rapikan' : 'Rapikan peta'}
             </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-small"
-              aria-label="Perbesar peta"
-              onClick={() => setTransform((t) => ({ ...t, k: Math.min(2.5, t.k * 1.18) }))}
-            >
-              +
-            </button>
-          </span>
+            <span id="peta-cerita-rapikan-petunjuk" className="visually-hidden">
+              Menata ulang posisi semua simpul jadi kolom per jenis. Isi dan garis tidak berubah.
+            </span>
+            <span className="story-graph-zoom">
+              <button
+                type="button"
+                className="btn btn-ghost story-graph-zoom-btn"
+                aria-label="Perkecil peta"
+                onClick={() => setTransform((t) => ({ ...t, k: Math.max(0.25, t.k * 0.85) }))}
+              >
+                <MinusIcon />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost story-graph-zoom-btn"
+                aria-label="Perbesar peta"
+                onClick={() => setTransform((t) => ({ ...t, k: Math.min(2.5, t.k * 1.18) }))}
+              >
+                <PlusIcon />
+              </button>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -355,10 +502,14 @@ export default function StoryGraphPage() {
       <div className="story-graph-body">
         <div className="story-graph-canvas-wrap">
           {graph.nodes.length === 0 && (
-            <p className="story-graph-empty">
-              Peta masih kosong. Tambahkan tokoh pertamamu, atau isi karakter dan lokasi di
-              tahap 2–3 — mereka akan muncul di sini otomatis.
-            </p>
+            <div className="story-graph-empty">
+              <p className="story-graph-empty-title">Peta masih kosong</p>
+              <p>
+                Tambahkan tokoh pertamamu lewat formulir di atas, atau isi karakter dan lokasi
+                di tahap 2–3 — mereka akan muncul di sini otomatis. Setelah itu hubungkan
+                tokoh ke tujuan dan halangannya dengan garis.
+              </p>
+            </div>
           )}
           <svg
             ref={svgRef}
@@ -400,7 +551,7 @@ export default function StoryGraphPage() {
                       <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} markerEnd="url(#peta-cerita-panah)" />
                       {edge.label.trim() && (
                         <text x={midX} y={midY - 6} textAnchor="middle" className="story-edge-label">
-                          {truncate(edge.label, 34)}
+                          {truncate(edge.label, 30)}
                         </text>
                       )}
                     </g>
@@ -441,6 +592,7 @@ export default function StoryGraphPage() {
                     }}
                     onPointerDown={(event) => {
                       event.stopPropagation()
+                      cancelTidyAnimation()
                       pointersRef.current.set(event.pointerId, {
                         x: event.clientX,
                         y: event.clientY,
@@ -460,10 +612,10 @@ export default function StoryGraphPage() {
                     <rect width={NODE_W} height={NODE_H} rx={12} />
                     <text x={14} y={24} className="story-node-kind">
                       {KIND_ICON[node.kind]} {STORY_NODE_LABELS[node.kind]}
-                      {node.status ? ` · ${truncate(node.status, 14)}` : ''}
+                      {node.status ? ` · ${truncate(node.status, 12)}` : ''}
                     </text>
                     <text x={14} y={45} className="story-node-name">
-                      {truncate(node.name || '(tanpa nama)', 24)}
+                      {truncate(node.name || '(tanpa nama)', 18)}
                     </text>
                     <circle
                       className="story-node-port"
@@ -488,9 +640,9 @@ export default function StoryGraphPage() {
             </g>
           </svg>
           <p className="story-graph-hint">
-            Seret latar untuk menggeser, cubit atau roda tetikus untuk zoom, seret node untuk
-            memindah, seret titik tepi node ke node lain untuk menghubungkan. Klik node untuk
-            membuka kartunya.
+            Seret latar untuk menggeser · cubit atau roda tetikus untuk zoom · seret simpul
+            untuk memindah · seret titik emas di tepi simpul ke simpul lain untuk
+            menghubungkan · klik simpul untuk membuka kartunya.
           </p>
         </div>
 
@@ -503,6 +655,74 @@ export default function StoryGraphPage() {
           />
         )}
       </div>
+    </div>
+  )
+}
+
+/** Textarea yang tingginya mengikuti isi (dibatasi, lalu menggulir). */
+function AutoTextarea({
+  id,
+  value,
+  onChange,
+  placeholder,
+  rows,
+  describedBy,
+}: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  rows: number
+  describedBy?: string
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(240, Math.max(el.scrollHeight, rows * 27 + 20))}px`
+  }, [value, rows])
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      className="input story-profile-input"
+      rows={rows}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      aria-describedby={describedBy}
+    />
+  )
+}
+
+function ProfileField({
+  node,
+  field,
+  onChange,
+}: {
+  node: StoryNode
+  field: ProfileFieldDef
+  onChange: (key: string, value: string) => void
+}) {
+  const inputId = `peta-node-${node.id}-${field.key}`
+  const hintId = field.hint ? `${inputId}-petunjuk` : undefined
+  return (
+    <div className="field story-profile-field">
+      <label htmlFor={inputId}>{field.label}</label>
+      {field.hint && (
+        <span className="field-hint story-field-hint" id={hintId}>
+          {field.hint}
+        </span>
+      )}
+      <AutoTextarea
+        id={inputId}
+        rows={field.rows ?? 2}
+        value={node.profile[field.key] ?? ''}
+        onChange={(value) => onChange(field.key, value)}
+        placeholder={field.placeholder}
+        describedBy={hintId}
+      />
     </div>
   )
 }
@@ -530,92 +750,235 @@ function NodeCard({
   const edges = edgesOfNode(graph, node.id)
   const nameOf = (id: string) => graph.nodes.find((n) => n.id === id)?.name || '(tanpa nama)'
   const others = graph.nodes.filter((n) => n.id !== node.id)
+  const fieldDefs = PROFILE_FIELDS[node.kind]
+  const filledCount = fieldDefs.filter((field) => node.profile[field.key]?.trim()).length
 
   const setProfile = (key: string, value: string) =>
     updateGraphNode(node.id, { profile: { ...node.profile, [key]: value } })
 
   return (
-    <aside className="story-node-card" aria-label={`Kartu ${STORY_NODE_LABELS[node.kind]} ${node.name}`}>
+    <aside
+      className="story-node-card"
+      aria-label={`Kartu ${STORY_NODE_LABELS[node.kind]} ${node.name}`}
+    >
+      <div className="story-node-card-handle" aria-hidden="true" />
       <header className="story-node-card-head">
-        <span className={`chip chip-${node.kind}`}>
-          {KIND_ICON[node.kind]} {STORY_NODE_LABELS[node.kind]}
-        </span>
-        {node.sourceKey && <span className="story-node-linked">Tertaut tahap 2–3</span>}
-        <button type="button" className="btn btn-ghost btn-small" onClick={onClose}>
-          Tutup
+        <div className="story-node-card-title">
+          <span className={`chip chip-${node.kind} story-node-card-chip`}>
+            {KIND_ICON[node.kind]} {STORY_NODE_LABELS[node.kind]}
+          </span>
+          <h2 title={node.name}>{node.name || '(tanpa nama)'}</h2>
+          {node.sourceKey && <span className="story-node-linked">Tertaut tahap 2–3</span>}
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost story-node-card-close"
+          onClick={onClose}
+          aria-label={`Tutup kartu ${node.name}`}
+        >
+          <CloseIcon /> Tutup
         </button>
       </header>
 
-      <div className="field">
-        <label htmlFor={`peta-node-nama-${node.id}`}>Nama</label>
-        <input
-          id={`peta-node-nama-${node.id}`}
-          className="input"
-          type="text"
-          value={node.name}
-          onChange={(event) => updateGraphNode(node.id, { name: event.target.value })}
-        />
-        {node.sourceKey && (
-          <p className="field-hint">Mengganti nama di sini ikut mengganti nama di tahapnya.</p>
-        )}
-      </div>
-      <div className="field">
-        <label htmlFor={`peta-node-status-${node.id}`}>Status</label>
-        <input
-          id={`peta-node-status-${node.id}`}
-          className="input"
-          type="text"
-          value={node.status ?? ''}
-          onChange={(event) => updateGraphNode(node.id, { status: event.target.value })}
-          placeholder={
-            node.kind === 'tokoh'
-              ? 'Hidup, mati, hilang…'
-              : node.kind === 'tujuan'
-                ? 'Aktif, tercapai, gagal…'
-                : 'Opsional'
-          }
-        />
+      <div className="story-node-card-body">
+        <p className="story-node-card-note">
+          Tersimpan otomatis saat kamu mengetik. Profil terisi {filledCount} dari{' '}
+          {fieldDefs.length} — yang kosong tidak apa-apa, isi yang kamu tahu dulu.
+        </p>
+
+        {PROFILE_GROUPS[node.kind].map((group, groupIndex) => (
+          <section className="story-profile-group" key={group.title} aria-label={group.title}>
+            <h3>{group.title}</h3>
+            <p className="story-profile-group-hint">{group.hint}</p>
+            {groupIndex === 0 && (
+              <div className="story-identity-grid">
+                <div className="field story-profile-field">
+                  <label htmlFor={`peta-node-nama-${node.id}`}>Nama</label>
+                  <input
+                    id={`peta-node-nama-${node.id}`}
+                    className="input"
+                    type="text"
+                    value={node.name}
+                    onChange={(event) => updateGraphNode(node.id, { name: event.target.value })}
+                    aria-describedby={
+                      node.sourceKey ? `peta-node-nama-${node.id}-petunjuk` : undefined
+                    }
+                  />
+                  {node.sourceKey && (
+                    <span className="field-hint story-field-hint" id={`peta-node-nama-${node.id}-petunjuk`}>
+                      Mengganti nama di sini ikut mengganti nama di tahapnya.
+                    </span>
+                  )}
+                </div>
+                <div className="field story-profile-field">
+                  <label htmlFor={`peta-node-status-${node.id}`}>Status</label>
+                  <input
+                    id={`peta-node-status-${node.id}`}
+                    className="input"
+                    type="text"
+                    value={node.status ?? ''}
+                    onChange={(event) => updateGraphNode(node.id, { status: event.target.value })}
+                    placeholder={
+                      node.kind === 'tokoh'
+                        ? 'Hidup, mati, hilang…'
+                        : node.kind === 'tujuan'
+                          ? 'Aktif, tercapai, gagal…'
+                          : 'Opsional'
+                    }
+                  />
+                </div>
+              </div>
+            )}
+            {group.fields.map((key) => {
+              const field = fieldDefs.find((def) => def.key === key)
+              if (!field) return null
+              return (
+                <ProfileField key={key} node={node} field={field} onChange={setProfile} />
+              )
+            })}
+          </section>
+        ))}
+
+        <section className="story-node-edges" aria-label="Garis hubungan">
+          <h3>Garis hubungan ({edges.length})</h3>
+          <p className="story-profile-group-hint">
+            Garis menunjukkan siapa terhubung ke siapa, mengejar apa, dan dihalangi apa.
+          </p>
+          {edges.length === 0 && (
+            <p className="story-edges-empty">
+              Belum terhubung ke apa pun. Pakai “Hubungkan ke…” di kaki kartu ini, atau seret
+              titik emas di tepi simpul ke simpul lain di peta.
+            </p>
+          )}
+          {edges.map((edge) => {
+            const outgoing = edge.from === node.id
+            const otherId = outgoing ? edge.to : edge.from
+            return (
+              <div className="story-edge-row" key={edge.id}>
+                <button
+                  type="button"
+                  className="btn btn-ghost story-edge-target"
+                  onClick={() => onSelectNode(otherId)}
+                >
+                  {outgoing ? '→' : '←'} {nameOf(otherId)}
+                </button>
+                <div className="story-edge-row-controls">
+                  <label className="visually-hidden" htmlFor={`peta-edge-jenis-${edge.id}`}>
+                    Jenis garis ke {nameOf(otherId)}
+                  </label>
+                  <select
+                    id={`peta-edge-jenis-${edge.id}`}
+                    className="input"
+                    value={edge.kind}
+                    onChange={(event) =>
+                      updateGraphEdge(edge.id, { kind: event.target.value as StoryEdgeKind })
+                    }
+                  >
+                    {STORY_EDGE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {STORY_EDGE_LABELS[kind]}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="visually-hidden" htmlFor={`peta-edge-label-${edge.id}`}>
+                    Label garis ke {nameOf(otherId)}
+                  </label>
+                  <input
+                    id={`peta-edge-label-${edge.id}`}
+                    className="input"
+                    type="text"
+                    value={edge.label}
+                    onChange={(event) => updateGraphEdge(edge.id, { label: event.target.value })}
+                    placeholder="Label, mis. pasangan jiwa"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost story-edge-delete"
+                    aria-label={`Hapus garis ke ${nameOf(otherId)}`}
+                    onClick={() => removeGraphEdge(edge.id)}
+                  >
+                    <TrashIcon />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </section>
       </div>
 
-      {PROFILE_FIELDS[node.kind].map((field) => (
-        <div className="field" key={field.key}>
-          <label htmlFor={`peta-node-${node.id}-${field.key}`}>{field.label}</label>
-          <textarea
-            id={`peta-node-${node.id}-${field.key}`}
-            className="input"
-            rows={field.rows ?? 2}
-            value={node.profile[field.key] ?? ''}
-            onChange={(event) => setProfile(field.key, event.target.value)}
-            placeholder={field.placeholder}
-          />
-        </div>
-      ))}
-
-      <section className="story-node-edges" aria-label="Garis hubungan">
-        <h3>Garis ({edges.length})</h3>
-        {edges.length === 0 && <p className="ref-empty">Belum terhubung ke apa pun.</p>}
-        {edges.map((edge) => {
-          const outgoing = edge.from === node.id
-          const otherId = outgoing ? edge.to : edge.from
-          return (
-            <div className="story-edge-row" key={edge.id}>
+      <footer className="story-node-card-foot">
+        {confirmDelete ? (
+          <div className="story-delete-confirm" role="alert">
+            <p>
+              Hapus {STORY_NODE_LABELS[node.kind].toLowerCase()} «{node.name}»
+              {edges.length > 0 ? ` beserta ${edges.length} garisnya` : ''}?
+              {node.sourceKey ? ' Tokoh/lokasi di tahapnya tidak ikut terhapus.' : ''}
+            </p>
+            <div className="story-delete-confirm-actions">
               <button
                 type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => onSelectNode(otherId)}
+                className="btn btn-danger"
+                onClick={() => {
+                  removeGraphNode(node.id)
+                  onClose()
+                }}
               >
-                {outgoing ? '→' : '←'} {nameOf(otherId)}
+                Ya, hapus «{node.name}»
               </button>
-              <label className="visually-hidden" htmlFor={`peta-edge-jenis-${edge.id}`}>
-                Jenis garis ke {nameOf(otherId)}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setConfirmDelete(false)}
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <label className="story-connect-label" htmlFor={`peta-hubungkan-${node.id}`}>
+              Hubungkan ke…
+            </label>
+            <div className="story-connect-row">
+              <select
+                id={`peta-hubungkan-${node.id}`}
+                className="input"
+                value={connectTo}
+                onChange={(event) => setConnectTo(event.target.value)}
+                disabled={others.length === 0}
+              >
+                <option value="">
+                  {others.length === 0 ? 'Belum ada simpul lain' : 'Pilih simpul tujuan'}
+                </option>
+                {others.map((other) => (
+                  <option key={other.id} value={other.id}>
+                    {STORY_NODE_LABELS[other.kind]} — {other.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary story-connect-btn"
+                disabled={!connectTo}
+                onClick={() => {
+                  if (addGraphEdge(node.id, connectTo, connectKind, connectLabel)) {
+                    setConnectTo('')
+                    setConnectLabel('')
+                  }
+                }}
+              >
+                <PlusIcon /> Hubungkan
+              </button>
+            </div>
+            <div className="story-connect-row story-connect-row-sub">
+              <label className="visually-hidden" htmlFor={`peta-hubungkan-jenis-${node.id}`}>
+                Jenis garis baru
               </label>
               <select
-                id={`peta-edge-jenis-${edge.id}`}
-                className="input"
-                value={edge.kind}
-                onChange={(event) =>
-                  updateGraphEdge(edge.id, { kind: event.target.value as StoryEdgeKind })
-                }
+                id={`peta-hubungkan-jenis-${node.id}`}
+                className="input story-connect-kind"
+                value={connectKind}
+                onChange={(event) => setConnectKind(event.target.value as StoryEdgeKind)}
               >
                 {STORY_EDGE_KINDS.map((kind) => (
                   <option key={kind} value={kind}>
@@ -623,116 +986,28 @@ function NodeCard({
                   </option>
                 ))}
               </select>
-              <label className="visually-hidden" htmlFor={`peta-edge-label-${edge.id}`}>
-                Label garis ke {nameOf(otherId)}
+              <label className="visually-hidden" htmlFor={`peta-hubungkan-label-${node.id}`}>
+                Label garis baru
               </label>
               <input
-                id={`peta-edge-label-${edge.id}`}
+                id={`peta-hubungkan-label-${node.id}`}
                 className="input"
                 type="text"
-                value={edge.label}
-                onChange={(event) => updateGraphEdge(edge.id, { label: event.target.value })}
-                placeholder="Label, mis. pasangan jiwa"
+                value={connectLabel}
+                onChange={(event) => setConnectLabel(event.target.value)}
+                placeholder="Label, mis. menghalangi"
               />
               <button
                 type="button"
-                className="btn btn-ghost btn-small"
-                aria-label={`Hapus garis ke ${nameOf(otherId)}`}
-                onClick={() => removeGraphEdge(edge.id)}
+                className="btn btn-ghost story-node-delete"
+                onClick={() => setConfirmDelete(true)}
               >
-                <TrashIcon />
+                <TrashIcon /> Hapus
               </button>
             </div>
-          )
-        })}
-
-        <div className="story-connect-form">
-          <label htmlFor={`peta-hubungkan-${node.id}`}>Hubungkan ke…</label>
-          <select
-            id={`peta-hubungkan-${node.id}`}
-            className="input"
-            value={connectTo}
-            onChange={(event) => setConnectTo(event.target.value)}
-          >
-            <option value="">Pilih node tujuan</option>
-            {others.map((other) => (
-              <option key={other.id} value={other.id}>
-                {STORY_NODE_LABELS[other.kind]} — {other.name}
-              </option>
-            ))}
-          </select>
-          <label className="visually-hidden" htmlFor={`peta-hubungkan-jenis-${node.id}`}>
-            Jenis garis baru
-          </label>
-          <select
-            id={`peta-hubungkan-jenis-${node.id}`}
-            className="input"
-            value={connectKind}
-            onChange={(event) => setConnectKind(event.target.value as StoryEdgeKind)}
-          >
-            {STORY_EDGE_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {STORY_EDGE_LABELS[kind]}
-              </option>
-            ))}
-          </select>
-          <label className="visually-hidden" htmlFor={`peta-hubungkan-label-${node.id}`}>
-            Label garis baru
-          </label>
-          <input
-            id={`peta-hubungkan-label-${node.id}`}
-            className="input"
-            type="text"
-            value={connectLabel}
-            onChange={(event) => setConnectLabel(event.target.value)}
-            placeholder="Label, mis. menghalangi"
-          />
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={!connectTo}
-            onClick={() => {
-              if (addGraphEdge(node.id, connectTo, connectKind, connectLabel)) {
-                setConnectTo('')
-                setConnectLabel('')
-              }
-            }}
-          >
-            <PlusIcon /> Hubungkan
-          </button>
-        </div>
-      </section>
-
-      {confirmDelete ? (
-        <div className="story-delete-confirm" role="alert">
-          <p>
-            Hapus {STORY_NODE_LABELS[node.kind].toLowerCase()} «{node.name}»
-            {edges.length > 0 ? ` beserta ${edges.length} garisnya` : ''}?
-            {node.sourceKey ? ' Tokoh/lokasi di tahapnya tidak ikut terhapus.' : ''}
-          </p>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => {
-              removeGraphNode(node.id)
-              onClose()
-            }}
-          >
-            Ya, hapus «{node.name}»
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>
-            Batal
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => setConfirmDelete(true)}
-        >
-          <TrashIcon /> Hapus {STORY_NODE_LABELS[node.kind].toLowerCase()} ini
-        </button>
-      )}
+          </>
+        )}
+      </footer>
     </aside>
   )
 }

@@ -81,8 +81,14 @@ const LIMITS = {
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  // Semua header yang mungkin dikirim supabase-js dari browser
+  // (petanara.vercel.app): authorization, apikey, x-client-info,
+  // content-type, plus x-retry-count/traceparent/tracestate/baggage
+  // pada versi klien yang mengaktifkan retry/trace propagation.
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-retry-count, traceparent, tracestate, baggage',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Max-Age': '86400',
 }
 
 function json(body: unknown, status = 200): Response {
@@ -707,6 +713,41 @@ async function handleNaraRequest(req: Request): Promise<Response> {
   })
 }
 
+function sanitizeEdgeErrorText(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/g, '[url]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [disembunyikan]')
+    .replace(/[A-Za-z0-9_-]{32,}/g, '[disembunyikan]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300)
+}
+
+/** Badan error terluar: tidak ada 500 tanpa JSON + header CORS. */
+export function edgeErrorResponse(err: unknown): Response {
+  const name = err instanceof Error ? err.name : 'Error'
+  const message = err instanceof Error ? err.message : String(err)
+  const diagnostik = `Edge Function error: ${sanitizeEdgeErrorText(`${name}: ${message}`)}`
+  console.error(`[nara] ${diagnostik}`)
+  return json(
+    {
+      code: 'penyedia-gagal',
+      pesan:
+        'Penyedia AI sedang tidak bisa menjawab. Coba lagi sebentar, atau gunakan salin-prompt.',
+      diagnostik,
+    },
+    500,
+  )
+}
+
+export async function handleNaraRequestSafe(req: Request): Promise<Response> {
+  try {
+    return await handleNaraRequest(req)
+  } catch (err) {
+    return edgeErrorResponse(err)
+  }
+}
+
 if (typeof Deno !== 'undefined') {
-  Deno.serve(handleNaraRequest)
+  Deno.serve(handleNaraRequestSafe)
 }

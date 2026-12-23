@@ -6,11 +6,17 @@ import {
   addStoryNode,
   graphSummaryLines,
   highlightSet,
+  isTidyLayout,
   normalizeStoryGraph,
+  PROFILE_FIELDS,
+  PROFILE_GROUPS,
   relevantNodesForScene,
   removeStoryEdge,
   removeStoryNode,
   searchNodes,
+  TIDY_COLUMN_ORDER,
+  TIDY_SPACING,
+  tidyStoryGraph,
   updateStoryNode,
   visibleNodes,
 } from '../src/lib/storyGraph'
@@ -210,5 +216,115 @@ describe('integrasi prompt dan referensi', () => {
       'Kael',
       'Sarang Api Terakhir',
     ])
+  })
+})
+
+describe('rapikan peta', () => {
+  function scatteredGraph() {
+    const project = projectWithCast()
+    let graph = normalizeStoryGraph(undefined, project)
+    // Sebar posisi manual yang berantakan + tambah jenis lain.
+    graph = {
+      ...graph,
+      nodes: graph.nodes.map((node, index) => ({
+        ...node,
+        x: 900 - index * 173,
+        y: 640 - index * 211,
+      })),
+    }
+    graph = addStoryNode(graph, 'faksi', 'Serikat Pemburu Jerat', { x: 40, y: 40 }).graph
+    graph = addStoryNode(graph, 'tujuan', 'Melindungi Kael', { x: 500, y: 90 }).graph
+    graph = addStoryNode(graph, 'halangan', 'Musim berburu', { x: 120, y: 700 }).graph
+    graph = addStoryNode(graph, 'tokoh', 'Bimo', { x: 760, y: 300 }).graph
+    const arka = graph.nodes.find((n) => n.name === 'Arka')!
+    const tujuan = graph.nodes.find((n) => n.name === 'Melindungi Kael')!
+    graph = addStoryEdge(graph, arka.id, tujuan.id, 'tujuan', 'mengejar').graph
+    return graph
+  }
+
+  it('deterministik: input sama menghasilkan posisi sama, dan idempoten', () => {
+    const graph = scatteredGraph()
+    const first = tidyStoryGraph(graph)
+    const second = tidyStoryGraph(graph)
+    expect(second).toEqual(first)
+    expect(tidyStoryGraph(first)).toEqual(first)
+    expect(isTidyLayout(first)).toBe(true)
+    expect(isTidyLayout(graph)).toBe(false)
+  })
+
+  it('semua simpul terposisikan dalam kolom per jenis urut nama', () => {
+    const graph = scatteredGraph()
+    const tidy = tidyStoryGraph(graph)
+    expect(tidy.nodes).toHaveLength(graph.nodes.length)
+    const byKind = new Map<string, typeof tidy.nodes>()
+    for (const node of tidy.nodes) {
+      byKind.set(node.kind, [...(byKind.get(node.kind) ?? []), node])
+    }
+    // Kolom dari kiri ke kanan mengikuti urutan tokoh, faksi, tempat,
+    // tujuan, halangan.
+    const columnX = TIDY_COLUMN_ORDER.filter((kind) => byKind.has(kind)).map(
+      (kind) => byKind.get(kind)![0]!.x,
+    )
+    expect(columnX).toEqual([...columnX].sort((a, b) => a - b))
+    expect(new Set(columnX).size).toBe(columnX.length)
+    for (const nodes of byKind.values()) {
+      expect(new Set(nodes.map((n) => n.x)).size).toBe(1)
+      const byY = [...nodes].sort((a, b) => a.y - b.y)
+      expect(byY.map((n) => n.name)).toEqual(
+        [...nodes].map((n) => n.name).sort((a, b) => a.localeCompare(b, 'id')),
+      )
+    }
+  })
+
+  it('jarak minimum antar simpul cukup agar label tidak bertabrakan', () => {
+    const tidy = tidyStoryGraph(scatteredGraph())
+    for (const a of tidy.nodes) {
+      for (const b of tidy.nodes) {
+        if (a.id >= b.id) continue
+        const separated =
+          Math.abs(a.x - b.x) >= TIDY_SPACING.column ||
+          Math.abs(a.y - b.y) >= TIDY_SPACING.row
+        expect(separated).toBe(true)
+      }
+    }
+    // Simpul kanvas 176x58: jarak pusat harus melampaui ukurannya.
+    expect(TIDY_SPACING.column).toBeGreaterThan(176 + 48)
+    expect(TIDY_SPACING.row).toBeGreaterThan(58 + 48)
+  })
+
+  it('hanya posisi berubah: isi, nama, profil, dan garis utuh', () => {
+    const graph = scatteredGraph()
+    const tidy = tidyStoryGraph(graph)
+    expect(tidy.edges).toEqual(graph.edges)
+    expect(tidy.dismissedSources).toEqual(graph.dismissedSources)
+    for (const [index, node] of tidy.nodes.entries()) {
+      const before = graph.nodes[index]!
+      expect({ ...node, x: before.x, y: before.y }).toEqual(before)
+    }
+  })
+
+  it('graph kosong dan satu simpul aman dirapikan', () => {
+    const empty = { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] }
+    expect(tidyStoryGraph(empty)).toEqual(empty)
+    const single = addStoryNode(empty, 'tokoh', 'Arka', { x: 999, y: 888 }).graph
+    const tidy = tidyStoryGraph(single)
+    expect(tidy.nodes[0]?.name).toBe('Arka')
+    expect(isTidyLayout(tidy)).toBe(true)
+  })
+})
+
+describe('kelompok field kartu profil', () => {
+  it('setiap field muncul tepat sekali dalam kelompok jenisnya', () => {
+    for (const kind of Object.keys(PROFILE_FIELDS) as (keyof typeof PROFILE_FIELDS)[]) {
+      const grouped = PROFILE_GROUPS[kind].flatMap((group) => group.fields)
+      expect([...grouped].sort()).toEqual(
+        PROFILE_FIELDS[kind].map((field) => field.key).sort(),
+      )
+      expect(new Set(grouped).size).toBe(grouped.length)
+      for (const group of PROFILE_GROUPS[kind]) {
+        expect(group.title.trim()).not.toBe('')
+        expect(group.hint.trim()).not.toBe('')
+      }
+    }
   })
 })

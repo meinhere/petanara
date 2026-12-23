@@ -28,6 +28,7 @@ import {
   addStoryNode,
   removeStoryEdge,
   removeStoryNode,
+  tidyStoryGraph,
   updateStoryEdge,
   updateStoryNode,
 } from './storyGraph'
@@ -199,6 +200,8 @@ interface AppStore {
   addGraphEdge: (from: string, to: string, kind: StoryEdgeKind, label: string) => string | null
   updateGraphEdge: (id: string, patch: Partial<StoryEdge>) => void
   removeGraphEdge: (id: string) => void
+  /** Rapikan posisi semua simpul Peta Cerita dalam satu update batch. */
+  tidyGraph: () => void
   /** Simpan laporan Nara ke riwayat proyek (maks 20 terakhir). */
   addNaraReport: (report: NaraReport) => void
   /**
@@ -1081,6 +1084,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
   removeGraphEdge: (id) => {
     get().updateProject({
       storyGraph: removeStoryEdge(get().data.project.storyGraph, id),
+    })
+  },
+
+  tidyGraph: () => {
+    // Satu updateProject untuk semua posisi: jalur simpan/sinkron yang
+    // sama dengan seret manual, tanpa update per simpul.
+    get().updateProject({
+      storyGraph: tidyStoryGraph(get().data.project.storyGraph),
     })
   },
 

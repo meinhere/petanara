@@ -5,6 +5,8 @@ import {
   groqCandidate,
   normalizeProviderReport,
   parseProviderCandidate,
+  edgeErrorResponse,
+  handleNaraRequestSafe,
   providerHttpDiagnostic,
 } from '../supabase/functions/nara/index'
 
@@ -97,5 +99,28 @@ describe('diagnostik HTTP penyedia', () => {
     })
     expect(diagnostik).toContain('Groq HTTP 429')
     expect(diagnostik).toContain('kode rate_limit_exceeded')
+  })
+})
+
+describe('handler terluar Edge Function', () => {
+  it('preflight OPTIONS dijawab 200 dengan header CORS lengkap', async () => {
+    const res = await handleNaraRequestSafe(
+      new Request('https://contoh.supabase.co/functions/v1/nara', { method: 'OPTIONS' }),
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('authorization')
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('x-client-info')
+    expect(res.headers.get('Access-Control-Allow-Methods')).toContain('POST')
+  })
+
+  it('error tak terduga menjadi JSON penyedia-gagal berdiagnostik, bukan 500 kosong', async () => {
+    const res = edgeErrorResponse(new Error('boom https://rahasia.contoh/token123'))
+    expect(res.status).toBe(500)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    const body = (await res.json()) as { code: string; diagnostik: string }
+    expect(body.code).toBe('penyedia-gagal')
+    expect(body.diagnostik).toContain('Edge Function error')
+    expect(body.diagnostik).not.toContain('rahasia.contoh')
   })
 })

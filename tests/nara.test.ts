@@ -258,4 +258,84 @@ describe('klien Nara dengan transport mock', () => {
       setNaraTransportForTests(null)
     }
   })
+  it('context non-JSON status 500 tetap menghasilkan diagnostik klien', async () => {
+    const err = new Error('Edge Function returned a non-2xx status code')
+    err.name = 'FunctionsHttpError'
+    setNaraTransportForTests(async () => ({
+      data: null,
+      error: Object.assign(err, {
+        context: new Response('Internal Server Error', { status: 500 }),
+      }),
+    }))
+    try {
+      await expect(
+        callNara({
+          aksi: 'analisis-bab',
+          konteksLabel: 'Bab 1',
+          konteksProyek: 'proyek',
+          konteksFokus: 'bab',
+        }),
+      ).rejects.toMatchObject({
+        code: 'penyedia-gagal',
+        diagnostik: expect.stringContaining('FunctionsHttpError'),
+      })
+      await expect(
+        callNara({
+          aksi: 'analisis-bab',
+          konteksLabel: 'Bab 1',
+          konteksProyek: 'proyek',
+          konteksFokus: 'bab',
+        }),
+      ).rejects.toMatchObject({
+        diagnostik: expect.stringContaining('HTTP 500'),
+      })
+    } finally {
+      setNaraTransportForTests(null)
+    }
+  })
+
+  it('FunctionsFetchError (context error fetch, bukan Response) menghasilkan diagnostik', async () => {
+    const err = new Error('Failed to send a request to the Edge Function')
+    err.name = 'FunctionsFetchError'
+    setNaraTransportForTests(async () => ({
+      data: null,
+      error: Object.assign(err, { context: new TypeError('Failed to fetch') }),
+    }))
+    try {
+      await expect(
+        callNara({
+          aksi: 'analisis-bab',
+          konteksLabel: 'Bab 1',
+          konteksProyek: 'proyek',
+          konteksFokus: 'bab',
+        }),
+      ).rejects.toMatchObject({
+        code: 'penyedia-gagal',
+        diagnostik: expect.stringContaining('FunctionsFetchError'),
+      })
+    } finally {
+      setNaraTransportForTests(null)
+    }
+  })
+
+  it('error jaringan tanpa context dan transport melempar tetap berdiagnostik', async () => {
+    setNaraTransportForTests(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    try {
+      await expect(
+        callNara({
+          aksi: 'analisis-bab',
+          konteksLabel: 'Bab 1',
+          konteksProyek: 'proyek',
+          konteksFokus: 'bab',
+        }),
+      ).rejects.toMatchObject({
+        code: 'jaringan',
+        diagnostik: expect.stringContaining('TypeError'),
+      })
+    } finally {
+      setNaraTransportForTests(null)
+    }
+  })
 })

@@ -3987,32 +3987,50 @@ textarea.input {
   }
 }
 
-/* ===== Peta Cerita (graph 2D) ===== */
-.story-graph-page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
-.story-graph-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+/* ===== Peta Cerita (graph 2D) =====
+   Operate surface: toolbar dua baris (cari+tambah, lalu filter+aksi),
+   kanvas fleksibel, kartu profil panel samping di desktop dan bottom
+   sheet di HP. Header & kaki kartu selalu terlihat; hanya isi kartu
+   yang menggulir. */
+.story-graph-page { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--ink); }
+.story-graph-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); flex-wrap: wrap; flex: none; }
 .story-graph-head h1 { font-family: var(--font-display); font-size: var(--text-subtitle); margin: 0; }
+.story-graph-back { min-height: 44px; }
 .story-graph-count { color: var(--muted); font-size: var(--text-small); }
-.story-graph-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); align-items: start; }
-.story-graph-search { position: relative; min-width: 200px; flex: 1 1 200px; }
-.story-graph-results { position: absolute; z-index: 20; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-lift); }
-.story-graph-results button { width: 100%; text-align: left; background: none; border: 0; padding: 10px; min-height: 44px; color: var(--ink); cursor: pointer; border-radius: 8px; }
+
+.story-graph-toolbar { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-2); flex: none; }
+.story-graph-toolbar-main { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(380px, 1.7fr); gap: var(--space-3); align-items: start; }
+.story-graph-search { position: relative; min-width: 0; }
+.story-graph-search .input { min-height: 44px; }
+.story-graph-results { position: absolute; z-index: 20; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-lift); max-height: 50dvh; overflow-y: auto; }
+.story-graph-results button { width: 100%; text-align: left; background: none; border: 0; padding: 10px; min-height: 44px; color: var(--ink); cursor: pointer; border-radius: 8px; font-family: var(--font-ui); font-size: var(--text-body); }
 .story-graph-results button:hover { background: var(--surface-soft); }
-.story-graph-add { display: flex; gap: var(--space-2); flex-wrap: wrap; flex: 2 1 320px; }
-.story-graph-add .input { min-height: 44px; }
-.story-graph-filters { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
-.chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: var(--radius-chip); padding: 8px 12px; min-height: 40px; cursor: pointer; font-size: var(--text-small); }
+.story-graph-add { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: var(--space-2); }
+.story-graph-add .input, .story-graph-add .btn { min-height: 44px; }
+.story-graph-add .btn { white-space: nowrap; }
+
+.story-graph-toolbar-sub { display: flex; gap: var(--space-3); align-items: center; }
+.story-graph-filters { display: flex; gap: var(--space-2); align-items: center; flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: var(--radius-chip); padding: 8px 12px; min-height: 44px; cursor: pointer; font-size: var(--text-small); font-family: var(--font-ui); flex: none; white-space: nowrap; }
 .chip-active { outline: 2px solid var(--gold); font-weight: 700; }
 .chip-tokoh { border-color: var(--sea); } .chip-tempat { border-color: var(--forest); }
 .chip-faksi { border-color: var(--gold); } .chip-tujuan { border-color: var(--sky); }
 .chip-halangan { border-color: var(--danger); }
-.story-graph-notice { margin: 0 var(--space-4); padding: var(--space-2) var(--space-3); background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-card); }
-.story-graph-body { flex: 1; display: flex; min-height: 0; }
+.story-graph-actions { display: flex; gap: var(--space-2); align-items: center; flex: none; margin-left: auto; }
+.story-graph-tidy { min-height: 44px; white-space: nowrap; }
+.story-graph-zoom { display: inline-flex; gap: 2px; }
+.story-graph-zoom-btn { width: 44px; min-height: 44px; padding: 0; }
+.story-graph-notice { margin: var(--space-1) var(--space-4) var(--space-2); padding: var(--space-2) var(--space-3); background: var(--surface-soft); border: 1px solid var(--line); border-radius: var(--radius-card); font-size: var(--text-small); line-height: 1.5; flex: none; }
+
+.story-graph-body { flex: 1; display: flex; min-height: 0; position: relative; }
 .story-graph-canvas-wrap { flex: 1; position: relative; min-width: 0; display: flex; flex-direction: column; }
-.story-graph-canvas { flex: 1; width: 100%; min-height: 420px; touch-action: none; cursor: grab; background:
+.story-graph-canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; cursor: grab; background:
   radial-gradient(circle, var(--line) 1px, transparent 1px); background-size: 28px 28px; }
 .story-graph-canvas:active { cursor: grabbing; }
-.story-graph-empty { position: absolute; inset: auto var(--space-4) var(--space-7); text-align: center; color: var(--muted); pointer-events: none; }
-.story-graph-hint { margin: 0; padding: var(--space-2) var(--space-4); color: var(--muted); font-size: var(--text-small); }
+.story-graph-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--muted); pointer-events: none; padding: var(--space-5); }
+.story-graph-empty p { max-width: 46ch; line-height: 1.6; margin: var(--space-1) 0; }
+.story-graph-empty-title { font-family: var(--font-display); font-size: var(--text-subtitle); color: var(--ink); }
+.story-graph-hint { margin: 0; padding: var(--space-2) var(--space-4); color: var(--muted); font-size: var(--text-small); line-height: 1.5; flex: none; }
 .story-node { cursor: pointer; }
 .story-node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
 .story-node-tokoh rect { stroke: var(--sea); } .story-node-tempat rect { stroke: var(--forest); }
@@ -4025,24 +4043,74 @@ textarea.input {
 .story-edge line { stroke: var(--muted); stroke-width: 1.6; }
 .story-edge-tujuan line { stroke: var(--sea); } .story-edge-halangan line { stroke: var(--danger); stroke-dasharray: 6 4; }
 .story-edge-arrow { fill: var(--muted); }
-.story-edge-label { font-size: 12px; fill: var(--ink); font-family: var(--font-ui); paint-order: stroke; stroke: var(--bg); stroke-width: 4; }
+.story-edge-label { font-size: 12.5px; font-weight: 600; fill: var(--ink); font-family: var(--font-ui); paint-order: stroke; stroke: var(--bg); stroke-width: 5; stroke-linejoin: round; }
 .story-edge-connecting { stroke: var(--gold); stroke-width: 2; stroke-dasharray: 5 4; }
 .story-dim { opacity: .18; }
-.story-node-card { width: min(380px, 100%); max-height: calc(100dvh - 150px); overflow-y: auto; padding: var(--space-4); background: var(--surface); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); }
-.story-node-card-head { display: flex; align-items: center; gap: var(--space-2); }
-.story-node-card-head .btn { margin-left: auto; }
+
+/* Kartu profil: header & kaki lengket, isi menggulir sendiri. */
+.story-node-card { width: min(420px, 100%); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.story-node-card-handle { display: none; }
+.story-node-card-head { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--surface); flex: none; }
+.story-node-card-title { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; flex: 1; }
+.story-node-card-title h2 { margin: 0; font-size: calc(1.125rem * var(--font-scale)); line-height: 1.3; overflow-wrap: anywhere; }
+.story-node-card-chip { min-height: 32px; padding: 4px 10px; cursor: default; }
 .story-node-linked { color: var(--muted); font-size: var(--text-label); }
-.story-node-edges h3 { margin: var(--space-2) 0; font-size: var(--text-body); }
-.story-edge-row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-card); margin-bottom: var(--space-2); }
-.story-edge-row .input { min-height: 40px; }
-.story-connect-form { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px dashed var(--line); }
-.story-connect-form .input, .story-connect-form .btn { min-height: 44px; }
-.story-delete-confirm { border: 1px solid var(--danger); border-radius: var(--radius-card); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.story-node-card-close { min-height: 44px; flex: none; }
+.story-node-card-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-5); }
+.story-node-card-note { margin: 0; color: var(--muted); font-size: var(--text-small); line-height: 1.55; }
+.story-profile-group { display: flex; flex-direction: column; gap: var(--space-3); }
+.story-profile-group h3, .story-node-edges h3 { margin: 0; font-size: var(--text-body); font-family: var(--font-display); letter-spacing: .02em; }
+.story-profile-group-hint { margin: calc(var(--space-2) * -1) 0 0; color: var(--muted); font-size: var(--text-small); line-height: 1.5; }
+.story-identity-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.story-profile-field { min-width: 0; }
+.story-profile-field .input { min-height: 44px; }
+.story-field-hint { margin: -2px 0 6px; line-height: 1.45; }
+textarea.story-profile-input { overflow-y: auto; }
+.story-node-edges { display: flex; flex-direction: column; gap: var(--space-2); }
+.story-edges-empty { margin: 0; padding: var(--space-3); background: var(--surface-soft); border: 1px dashed var(--line); border-radius: var(--radius-card); color: var(--muted); font-size: var(--text-small); line-height: 1.55; }
+.story-edge-row { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.story-edge-target { justify-content: flex-start; min-height: 44px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.story-edge-row-controls { display: grid; grid-template-columns: 118px minmax(0, 1fr) 44px; gap: var(--space-2); }
+.story-edge-row-controls .input { min-height: 44px; }
+.story-edge-delete { min-height: 44px; padding: 0; }
+
+.story-node-card-foot { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--surface-soft); }
+.story-connect-label { font-weight: 600; font-size: calc(0.9375rem * var(--font-scale)); }
+.story-connect-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+.story-connect-row-sub { grid-template-columns: 118px minmax(0, 1fr) auto; }
+.story-connect-row .input, .story-connect-row .btn { min-height: 44px; }
+.story-connect-btn { white-space: nowrap; }
+.story-node-delete { color: var(--danger); white-space: nowrap; }
+.story-delete-confirm { display: flex; flex-direction: column; gap: var(--space-2); }
+.story-delete-confirm p { margin: 0; line-height: 1.55; font-size: var(--text-small); }
+.story-delete-confirm-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.story-delete-confirm-actions .btn { min-height: 44px; }
+
+@media (max-width: 900px) {
+  .story-graph-toolbar-main { grid-template-columns: 1fr; gap: var(--space-2); }
+}
 @media (max-width: 760px) {
-  .story-graph-body { flex-direction: column; }
-  .story-graph-canvas { min-height: 46dvh; }
-  .story-node-card { width: 100%; max-height: none; border-left: 0; border-top: 1px solid var(--line); }
-  .story-graph-add .input, .story-graph-add .btn { flex: 1 1 140px; min-height: 48px; }
+  .story-graph-head { padding: var(--space-1) var(--space-3); }
+  .story-graph-toolbar { padding: var(--space-2) var(--space-3); }
+  .story-graph-add { grid-template-columns: 118px minmax(0, 1fr); }
+  .story-graph-add .btn { grid-column: 1 / -1; }
+  .story-graph-toolbar-sub { gap: var(--space-2); }
+  .story-graph-notice { margin-left: var(--space-3); margin-right: var(--space-3); }
+  .story-graph-hint { padding: var(--space-2) var(--space-3); }
+  /* Kartu jadi bottom sheet: kanvas tetap terlihat di atasnya,
+     header & kaki kartu tidak ikut menggulir. */
+  .story-node-card { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; width: 100%; height: min(62dvh, 640px); border-left: 0; border-top: 1px solid var(--line); border-radius: var(--radius-panel) var(--radius-panel) 0 0; box-shadow: var(--shadow-lift); animation: story-sheet-in var(--motion-panel); }
+  .story-node-card-handle { display: block; width: 44px; height: 5px; border-radius: 999px; background: var(--line); margin: 8px auto 0; flex: none; }
+  .story-node-card-head { padding-top: var(--space-2); }
+  .story-edge-row-controls { grid-template-columns: 108px minmax(0, 1fr) 44px; }
+  .story-connect-row-sub { grid-template-columns: 108px minmax(0, 1fr) auto; }
+}
+@keyframes story-sheet-in {
+  from { transform: translateY(24px); opacity: .6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-node-card { animation: none; }
 }
 
 /* ---------- Nara in-app ---------- */

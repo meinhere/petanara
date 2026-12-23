@@ -113,6 +113,22 @@ describe('panel Nara in-app', () => {
     expect(screen.getByText(/Diagnostik: Cloudflare: jawaban bukan JSON/)).toBeInTheDocument()
   })
 
+  it('kegagalan jaringan tanpa badan error tetap menampilkan diagnostik', async () => {
+    const err = new Error('Failed to send a request to the Edge Function')
+    err.name = 'FunctionsFetchError'
+    setNaraTransportForTests(async () => ({
+      data: null,
+      error: Object.assign(err, { context: new TypeError('Failed to fetch') }),
+    }))
+
+    render(
+      <NaraPanel editor={{ label: 'Bab 1', judul: 'Kontrak Terakhir', teks: 'Arka memburu naga.' }} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tidak bisa menjawab/)
+    expect(screen.getByText(/Diagnostik: FunctionsFetchError/)).toBeInTheDocument()
+  })
+
   it('tombol ikon kanan membuka drawer, tutup dan Esc menutupnya', async () => {
     setNaraTransportForTests(async () => ({ data: null, error: null }))
     const { container } = render(<NaraDock stageId="dermaga-premis" />)
