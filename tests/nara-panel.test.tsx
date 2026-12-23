@@ -144,9 +144,15 @@ describe('panel Nara in-app', () => {
     expect(drawer).toHaveClass('nara-drawer-open')
     expect(screen.getByRole('button', { name: /Uji tahap ini/ })).toBeInTheDocument()
     expect(screen.getByText(/Konteks aktif:/)).toBeInTheDocument()
+    // Scroll body dikunci selama drawer terbuka agar tidak merembet
+    // ke halaman belakang dan menggerakkan chrome browser HP.
+    expect(document.body.style.position).toBe('fixed')
+    expect(document.body.style.overflow).toBe('hidden')
 
     await userEvent.click(screen.getByRole('button', { name: 'Tutup Nara' }))
     expect(fab).toHaveAttribute('aria-expanded', 'false')
+    expect(document.body.style.position).toBe('')
+    expect(document.body.style.overflow).toBe('')
 
     await userEvent.click(fab)
     await userEvent.keyboard('{Escape}')

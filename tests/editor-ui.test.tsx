@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import ManuscriptEditor from '../src/features/manuscript/ManuscriptEditor'
 import { useAppStore } from '../src/lib/store'
@@ -173,6 +173,111 @@ describe('UI editor naskah', () => {
     ).toBeInTheDocument()
     fireEvent.click(tabEditor)
     expect(container.querySelector('.editor-mobile-panel')).toBeNull()
+  })
+
+  it('panel Bab yang dibuka langsung menggulir ke bab aktif yang jauh di bawah', () => {
+    // Buku 24 bab, bab aktif Bab 18: membuka tab Bab tidak boleh
+    // kembali ke atas daftar.
+    const state = createEmptyState()
+    state.project.manuscript = { targetBab1Kata: 1000 }
+    state.project.outline = Array.from({ length: 24 }, (_, index) => ({
+      id: `bab${index + 1}`,
+      judul: `Judul ${index + 1}`,
+      isi: '',
+      content: { doc: null, text: `Isi bab ${index + 1}.` },
+    }))
+    state.project.scenes = []
+    useAppStore.setState({
+      loaded: true,
+      data: state,
+      editorEntryId: 'chapter:bab18',
+    })
+
+    // Geometri panel 600px, entri aktif 1.200px dari atas wadah gulir.
+    const scrollTo = vi.fn()
+    Element.prototype.scrollTo = scrollTo as unknown as Element['scrollTo']
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get() {
+        return this.classList?.contains('editor-mobile-panel') ||
+          this.classList?.contains('editor-list')
+          ? 600
+          : 0
+      },
+    })
+    Element.prototype.getBoundingClientRect = function () {
+      const base = {
+        x: 0,
+        y: 0,
+        left: 0,
+        right: 300,
+        width: 300,
+        toJSON: () => ({}),
+      }
+      if (
+        this.classList?.contains('editor-mobile-panel') ||
+        this.classList?.contains('editor-list')
+      ) {
+        return { ...base, top: 0, bottom: 600, height: 600 } as DOMRect
+      }
+      if (this.classList?.contains('editor-entry-selected')) {
+        return { ...base, top: 1200, bottom: 1252, height: 52 } as DOMRect
+      }
+      return { ...base, top: 0, bottom: 0, height: 0 } as DOMRect
+    }
+
+    const { container } = render(<ManuscriptEditor />)
+    expect(
+      screen.getByRole('heading', { name: /Bab 18 · Judul 18/ }),
+    ).toBeInTheDocument()
+
+    const tabBab = screen.getByRole('tab', { name: /Bab/ })
+    const tabEditor = screen.getByRole('tab', { name: /Editor/ })
+    // Gulir yang diharapkan: entri aktif di tengah panel 600px.
+    const expectedTop = 1200 - (600 - 52) / 2
+
+    scrollTo.mockClear()
+    fireEvent.click(tabBab)
+    const panel = container.querySelector('.editor-mobile-panel')
+    expect(panel).not.toBeNull()
+    expect(scrollTo).toHaveBeenCalledWith({
+      top: expectedTop,
+      behavior: 'auto',
+    })
+    expect(
+      within(panel as HTMLElement).getByRole('button', {
+        name: /Judul 18/,
+      }),
+    ).toHaveAttribute('aria-current', 'true')
+
+    // Tutup lalu buka lagi: tetap langsung menuju bab aktif,
+    // dan bab aktif tidak berubah.
+    fireEvent.click(tabEditor)
+    scrollTo.mockClear()
+    fireEvent.click(tabBab)
+    expect(scrollTo).toHaveBeenCalledWith({
+      top: expectedTop,
+      behavior: 'auto',
+    })
+    fireEvent.click(tabEditor)
+    expect(
+      screen.getByRole('heading', { name: /Bab 18 · Judul 18/ }),
+    ).toBeInTheDocument()
+
+    // Kembalikan geometri kosong bawaan berkas tes ini.
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight')
+    Element.prototype.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        bottom: 0,
+        right: 0,
+        width: 0,
+        height: 0,
+        toJSON: () => ({}),
+      }) as DOMRect
   })
 
   it('pemisah scene masuk ke teks naskah sebagai ***', async () => {

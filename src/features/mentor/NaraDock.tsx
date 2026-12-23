@@ -55,21 +55,67 @@ export default function NaraDock({ stageId, editor }: NaraDockProps) {
     }
   }, [open])
 
-  // Di HP keyboard virtual menyusutkan visual viewport; drawer
-  // mengikuti tingginya agar kolom tanya tidak tertutup keyboard.
+  // Kunci scroll body selama drawer terbuka: tanpa ini scroll di
+  // panel merembet ke halaman belakang (scroll chaining) dan chrome
+  // browser HP ikut menyusut/membesar sehingga drawer terasa
+  // tersendat dan topbar naik-turun. Posisi scroll dipulihkan saat
+  // drawer ditutup.
+  useEffect(() => {
+    if (!open) return
+    const { body } = document
+    const scrollY = window.scrollY
+    const previous = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    }
+    body.style.position = 'fixed'
+    body.style.top = `-${scrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.width = '100%'
+    body.style.overflow = 'hidden'
+    return () => {
+      body.style.position = previous.position
+      body.style.top = previous.top
+      body.style.left = previous.left
+      body.style.right = previous.right
+      body.style.width = previous.width
+      body.style.overflow = previous.overflow
+      window.scrollTo(0, scrollY)
+    }
+  }, [open])
+
+  // Keyboard virtual tidak mengubah tinggi drawer (itu yang membuat
+  // panel berosilasi saat scroll); hanya kolom tanya digeser naik
+  // sebesar inset keyboard lewat variabel CSS.
   useEffect(() => {
     if (!open) return
     const viewport = window.visualViewport
     const drawer = drawerRef.current
     if (!viewport || !drawer) return
+    let frame = 0
     const apply = () => {
-      drawer.style.height = `${viewport.height}px`
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const inset = Math.max(
+          0,
+          window.innerHeight - viewport.height - viewport.offsetTop,
+        )
+        drawer.style.setProperty('--nara-keyboard-inset', `${inset}px`)
+      })
     }
     apply()
     viewport.addEventListener('resize', apply)
+    viewport.addEventListener('scroll', apply)
     return () => {
+      cancelAnimationFrame(frame)
       viewport.removeEventListener('resize', apply)
-      drawer.style.height = ''
+      viewport.removeEventListener('scroll', apply)
+      drawer.style.removeProperty('--nara-keyboard-inset')
     }
   }, [open])
 

@@ -4379,11 +4379,15 @@ textarea.story-profile-input { overflow-y: auto; }
   padding: 0;
   background: rgba(11, 29, 36, 0.38);
   cursor: pointer;
+  /* Sentuhan di backdrop tidak menggulir halaman di belakangnya. */
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
 /* Drawer kanan: lebar nyaman untuk percakapan di desktop,
    layar penuh di HP. Tetap terpasang saat tertutup (geser keluar)
-   agar keadaan panel tidak hilang. */
+   agar keadaan panel tidak hilang. Drawer sendiri tidak menggulir;
+   hanya isi panel di dalamnya, dengan header dan kolom tanya lengket. */
 .nara-drawer {
   position: fixed;
   top: 0;
@@ -4394,7 +4398,9 @@ textarea.story-profile-input { overflow-y: auto; }
   background: var(--surface);
   border-left: 1px solid var(--line);
   box-shadow: var(--shadow-lift);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   overscroll-behavior: contain;
   transform: translateX(105%);
   visibility: hidden;
@@ -4415,10 +4421,41 @@ textarea.story-profile-input { overflow-y: auto; }
   border: 0;
   border-radius: 0;
   background: transparent;
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   align-content: start;
   padding: var(--space-5) var(--space-4)
     calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Header panel tetap di atas saat isi digulir. */
+.nara-drawer .mentor-head {
+  position: sticky;
+  top: calc(-1 * var(--space-5));
+  z-index: 2;
+  margin: calc(-1 * var(--space-5)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Kolom tanya lengket di bawah seperti composer percakapan;
+   inset keyboard menggesernya naik tanpa mengubah tinggi drawer. */
+.nara-drawer .nara-ask {
+  position: sticky;
+  bottom: calc(-1 * (var(--space-5) + env(safe-area-inset-bottom, 0px)));
+  z-index: 2;
+  margin: 0 calc(-1 * var(--space-4))
+    calc(-1 * (var(--space-5) + env(safe-area-inset-bottom, 0px)));
+  padding: var(--space-3) var(--space-4)
+    calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  transform: translateY(calc(-1 * var(--nara-keyboard-inset, 0px)));
+  transition: transform 180ms ease-out;
 }
 
 .nara-close {
@@ -4440,29 +4477,54 @@ textarea.story-profile-input { overflow-y: auto; }
 }
 
 @media (max-width: 760px) {
+  /* Lingkaran 48px: tetap nyaman disentuh (≥44px) tanpa mendominasi
+     layar editor HP seperti lingkaran 56px sebelumnya. */
   .nara-fab {
     right: var(--space-2);
-    width: 56px;
-    height: 56px;
-    min-height: 56px;
+    width: 48px;
+    height: 48px;
+    min-height: 48px;
     padding: 0;
     justify-content: center;
     border-radius: 50%;
+  }
+
+  .nara-fab .icon {
+    width: 20px;
+    height: 20px;
   }
 
   .nara-fab-label {
     display: none;
   }
 
+  /* Badge kredit menjadi pil kecil di sudut lingkaran, bukan
+     menggeser ikon bulu dari tengah. */
+  .nara-fab-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10px;
+    box-shadow: var(--shadow-soft);
+  }
+
   .nara-drawer {
     width: 100vw;
+    /* svh stabil: tidak berubah saat chrome browser menyusut/
+       membesar, jadi drawer tidak berosilasi saat isi digulir.
+       Body yang dikunci juga mencegah chrome bergerak. */
+    height: 100svh;
     border-left: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .nara-fab,
-  .nara-drawer {
+  .nara-drawer,
+  .nara-drawer .nara-ask {
     transition: none;
   }
 }

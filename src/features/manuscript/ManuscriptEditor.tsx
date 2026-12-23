@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import { useAppStore } from '../../lib/store'
+import { useAppStore, useMotionEnabled } from '../../lib/store'
 import {
   buildManuscriptExport,
   chapterOneWordCount,
@@ -411,6 +418,7 @@ function BabCard({
   onAddChapter,
   onRemoveChapter,
   canRemoveChapter,
+  panelVisible,
 }: {
   project: ProjectData
   entries: ManuscriptEntry[]
@@ -419,7 +427,57 @@ function BabCard({
   onAddChapter: () => void
   onRemoveChapter: () => void
   canRemoveChapter: boolean
+  /** Panel sedang tampil (tab Bab mobile / sidebar desktop bukan mode fokus). */
+  panelVisible: boolean
 }) {
+  const motionEnabled = useMotionEnabled()
+  const motionRef = useRef(motionEnabled)
+  useEffect(() => {
+    motionRef.current = motionEnabled
+  }, [motionEnabled])
+  const activeEntryRef = useRef<HTMLButtonElement | null>(null)
+  const wasVisibleRef = useRef(false)
+
+  // Panel bab yang baru dibuka langsung menuju bab aktif (di tengah),
+  // bukan kembali ke atas daftar. Berpindah bab selagi panel tampil
+  // hanya menggulir seperlunya agar daftar tidak melompat di bawah kursor.
+  // Hanya wadah gulir panel yang digerakkan; naskah tidak disentuh.
+  useLayoutEffect(() => {
+    const justOpened = panelVisible && !wasVisibleRef.current
+    wasVisibleRef.current = panelVisible
+    if (!panelVisible) return
+    const item = activeEntryRef.current
+    const container = item?.closest<HTMLElement>(
+      '.editor-mobile-panel, .editor-list',
+    )
+    if (!item || !container) return
+    const containerRect = container.getBoundingClientRect()
+    const itemRect = item.getBoundingClientRect()
+    if (containerRect.height === 0 || itemRect.height === 0) return
+    let top: number
+    if (justOpened) {
+      top =
+        container.scrollTop +
+        (itemRect.top - containerRect.top) -
+        (container.clientHeight - itemRect.height) / 2
+    } else if (itemRect.top < containerRect.top) {
+      top = container.scrollTop + (itemRect.top - containerRect.top) - 12
+    } else if (itemRect.bottom > containerRect.bottom) {
+      top =
+        container.scrollTop +
+        (itemRect.bottom - containerRect.bottom) +
+        12
+    } else {
+      return
+    }
+    container.scrollTo({
+      top: Math.max(0, top),
+      // Membuka panel langsung mendarat di bab aktif tanpa perjalanan
+      // animasi dari atas; perpindahan di dalam panel boleh halus
+      // hanya bila Gerakan aktif (sudah termasuk reduced-motion).
+      behavior: justOpened || !motionRef.current ? 'auto' : 'smooth',
+    })
+  }, [panelVisible, selectedId])
   const chapters = [...new Set(entries.map((entry) => entry.bab))].sort((a, b) => a - b)
   const total = totalWordCount(project)
   const target = project.manuscript.targetBab1Kata
@@ -475,6 +533,9 @@ function BabCard({
                   <li key={entry.entryId}>
                     <button
                       type="button"
+                      ref={
+                        selectedId === entry.entryId ? activeEntryRef : undefined
+                      }
                       className={`editor-entry${selectedId === entry.entryId ? ' editor-entry-selected' : ''}`}
                       aria-current={selectedId === entry.entryId ? 'true' : undefined}
                       onClick={() => onSelect(entry.entryId)}
@@ -708,17 +769,19 @@ export default function ManuscriptEditor() {
     )
   }
 
-  const babCard = (
-    <BabCard
-      project={data.project}
-      entries={entries}
-      selectedId={selected?.entryId ?? null}
-      onSelect={handleSelect}
-      onAddChapter={handleAddChapter}
-      onRemoveChapter={handleRemoveChapter}
-      canRemoveChapter={selected?.kind === 'chapter'}
-    />
-  )
+  const babCardProps = {
+    project: data.project,
+    entries,
+    selectedId: selected?.entryId ?? null,
+    onSelect: handleSelect,
+    onAddChapter: handleAddChapter,
+    onRemoveChapter: handleRemoveChapter,
+    canRemoveChapter: selected?.kind === 'chapter',
+  }
+  // Dua instans terpisah (panel mobile dan sidebar desktop) agar tiap
+  // panel tahu kapan ia dibuka dan bisa menuju bab aktif.
+  const babCardMobile = <BabCard {...babCardProps} panelVisible={mobileTab === 'bab'} />
+  const babCardDesktop = <BabCard {...babCardProps} panelVisible={!focusMode} />
 
   return (
     <div
@@ -746,7 +809,7 @@ export default function ManuscriptEditor() {
         <div className="editor-mobile-panel">
           {mobileTab === 'bab' ? (
             <>
-              {babCard}
+              {babCardMobile}
               <div className="editor-mobile-export">
                 <button
                   type="button"
@@ -774,7 +837,7 @@ export default function ManuscriptEditor() {
 
       <div className={`editor-body${mobileTab !== 'editor' ? ' editor-body-mobile-hidden' : ''}`}>
         <aside className="editor-list" aria-label="Panel bab dan referensi">
-          {babCard}
+          {babCardDesktop}
           <ReferenceCard project={data.project} scene={selected?.scene ?? null} />
         </aside>
 
