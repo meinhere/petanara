@@ -46,6 +46,7 @@ import {
 } from './rhythm'
 import {
   BACKUP_SNOOZE_MS,
+  backupJakartaDateKey,
   loadBackupState,
   saveBackupState,
 } from './backupReminder'
@@ -131,6 +132,8 @@ interface AppStore {
   lastJsonExportAt: string | null
   /** Pengingat ekspor JSON ditunda sampai waktu ini; null bila tidak ditunda. */
   exportSnoozeUntil: string | null
+  /** Tanggal Jakarta pengingat disembunyikan hari itu; null bila tidak. */
+  exportHiddenOnDate: string | null
 
   load: () => Promise<void>
   updateProject: (patch: Partial<ProjectData>) => void
@@ -150,6 +153,7 @@ interface AppStore {
   setDailyTarget: (target: number) => void
   recordJsonExport: () => void
   snoozeExportReminder: () => void
+  hideExportReminderToday: () => void
   setProjectTitle: (title: string) => void
   setRevisionCheck: (id: RevisionItemId, checked: boolean) => void
   setRevisionNote: (id: RevisionItemId, note: string) => void
@@ -364,6 +368,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   snapshots: initialRhythm.snapshots,
   lastJsonExportAt: initialBackup.lastExportAt,
   exportSnoozeUntil: initialBackup.snoozeUntil,
+  exportHiddenOnDate: initialBackup.hiddenOnDate,
 
   load: async () => {
     try {
@@ -633,14 +638,28 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   recordJsonExport: () => {
     const lastJsonExportAt = new Date().toISOString()
-    set({ lastJsonExportAt, exportSnoozeUntil: null })
-    saveBackupState({ lastExportAt: lastJsonExportAt, snoozeUntil: null })
+    set({ lastJsonExportAt, exportSnoozeUntil: null, exportHiddenOnDate: null })
+    saveBackupState({ lastExportAt: lastJsonExportAt, snoozeUntil: null, hiddenOnDate: null })
   },
 
   snoozeExportReminder: () => {
     const exportSnoozeUntil = new Date(Date.now() + BACKUP_SNOOZE_MS).toISOString()
     set({ exportSnoozeUntil })
-    saveBackupState({ lastExportAt: get().lastJsonExportAt, snoozeUntil: exportSnoozeUntil })
+    saveBackupState({
+      lastExportAt: get().lastJsonExportAt,
+      snoozeUntil: exportSnoozeUntil,
+      hiddenOnDate: get().exportHiddenOnDate,
+    })
+  },
+
+  hideExportReminderToday: () => {
+    const exportHiddenOnDate = backupJakartaDateKey(new Date())
+    set({ exportHiddenOnDate })
+    saveBackupState({
+      lastExportAt: get().lastJsonExportAt,
+      snoozeUntil: get().exportSnoozeUntil,
+      hiddenOnDate: exportHiddenOnDate,
+    })
   },
 
   setProjectTitle: (title) => {

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore, useMotionEnabled } from '../../lib/store'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 import {
   connectCandidates,
   edgesOfNode,
@@ -20,6 +21,7 @@ import type { StoryEdgeKind, StoryNode, StoryNodeKind } from '../../lib/types'
 import {
   BackIcon,
   CloseIcon,
+  InfoIcon,
   ListIcon,
   MinusIcon,
   PlusIcon,
@@ -89,6 +91,10 @@ export default function StoryGraphPage() {
   const [newKind, setNewKind] = useState<StoryNodeKind>('tokoh')
   const [newName, setNewName] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+  const [infoOpen, setInfoOpen] = useState(false)
+  // Modal daftar interaksi hanya untuk mobile; desktop cukup petunjuk
+  // ringkas melayang di atas kanvas (tanpa footer, ruang peta penuh).
+  const isMobile = useMediaQuery('(max-width: 760px)')
   // Posisi simpul selama seret: lokal dulu, disimpan sekali saat lepas.
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null)
   const [connectLine, setConnectLine] = useState<{ from: string; x: number; y: number } | null>(null)
@@ -110,6 +116,23 @@ export default function StoryGraphPage() {
 
   const nodePos = (node: StoryNode) =>
     animPos?.[node.id] ?? (dragPos && dragPos.id === node.id ? dragPos : node)
+
+  useEffect(() => {
+    if (!infoOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInfoOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [infoOpen])
+
+  // Modal info khusus mobile: bila layar melebar ke desktop saat
+  // modal terbuka, tutup — desktop memakai petunjuk ringkas.
+  const [wasMobile, setWasMobile] = useState(isMobile)
+  if (wasMobile !== isMobile) {
+    setWasMobile(isMobile)
+    if (!isMobile) setInfoOpen(false)
+  }
 
   const cancelTidyAnimation = () => {
     if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current)
@@ -647,11 +670,61 @@ export default function StoryGraphPage() {
               })}
             </g>
           </svg>
-          <p className="story-graph-hint">
-            Seret latar untuk menggeser · cubit atau roda tetikus untuk zoom · seret simpul
-            untuk memindah · seret titik emas di tepi simpul ke simpul lain untuk
-            menghubungkan · klik simpul untuk membuka kartunya.
-          </p>
+          {!isMobile && (
+            <p className="story-graph-hint">
+              Klik simpul untuk profil · seret simpul untuk memindah · seret titik emas
+              untuk menghubungkan · seret latar untuk menggeser · roda tetikus untuk zoom
+            </p>
+          )}
+          {isMobile && (
+            <button
+              type="button"
+              className="story-graph-info-btn"
+              aria-label="Cara memakai Peta Cerita"
+              aria-expanded={infoOpen}
+              onClick={() => setInfoOpen(true)}
+            >
+              <InfoIcon />
+            </button>
+          )}
+          {isMobile && infoOpen && (
+            <div
+              className="story-graph-info-backdrop"
+              onClick={() => setInfoOpen(false)}
+            >
+              <div
+                className="story-graph-info"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Cara memakai Peta Cerita"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="story-graph-info-head">
+                  <strong>Cara memakai Peta Cerita</strong>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    aria-label="Tutup cara memakai Peta Cerita"
+                    onClick={() => setInfoOpen(false)}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+                <ul className="story-graph-info-list">
+                  <li><strong>Ketuk/klik simpul</strong> — membuka kartu profilnya.</li>
+                  <li><strong>Seret simpul</strong> — memindah posisinya (tersimpan saat dilepas).</li>
+                  <li><strong>Seret titik emas di tepi simpul</strong> ke simpul lain — menghubungkan keduanya.</li>
+                  <li><strong>Hubungkan ke…</strong> di kaki kartu — menghubungkan lewat daftar cari + filter, lebih presisi di HP.</li>
+                  <li><strong>Seret latar kanvas</strong> — menggeser pandangan.</li>
+                  <li><strong>Cubit dua jari atau roda tetikus</strong> — zoom; tombol +/− di toolbar juga bisa.</li>
+                  <li><strong>Chip jenis di toolbar</strong> — menyaring simpul yang tampil.</li>
+                  <li><strong>Kolom cari</strong> — melompat ke simpul berdasarkan nama.</li>
+                  <li><strong>Rapikan peta</strong> — menata semua simpul jadi kolom per jenis.</li>
+                  <li><strong>Enter/Spasi</strong> pada simpul terfokus — membuka kartunya lewat keyboard.</li>
+                </ul>
+              </div>
+            </div>
+          )}
         </div>
 
         {selected && (

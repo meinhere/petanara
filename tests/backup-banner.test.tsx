@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import BackupBanner from '../src/components/BackupBanner'
@@ -25,7 +25,14 @@ describe('banner pengingat ekspor JSON', () => {
       loaded: true,
       lastJsonExportAt: null,
       exportSnoozeUntil: null,
+      exportHiddenOnDate: null,
     })
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
   })
 
   it('muncul bila naskah >1.000 kata dan belum pernah ekspor JSON', () => {
@@ -74,5 +81,50 @@ describe('banner pengingat ekspor JSON', () => {
     await user.click(screen.getByRole('button', { name: 'Tutup pengingat cadangan' }))
     expect(screen.queryByRole('status', { name: 'Pengingat cadangan JSON' })).not.toBeInTheDocument()
     expect(useAppStore.getState().exportSnoozeUntil).toBeNull()
+  })
+})
+
+describe('tombol ikon di sudut banner', () => {
+  it('mata dicoret + tutup sejajar di sudut, bukan tombol teks di baris aksi', () => {
+    render(<BackupBanner onExport={() => {}} />)
+    const hide = screen.getByRole('button', { name: 'Jangan tampilkan lagi hari ini' })
+    const close = screen.getByRole('button', { name: 'Tutup pengingat cadangan' })
+    // Ikon saja: tanpa teks panjang, tooltip menjelaskan maksudnya.
+    expect(hide.textContent).toBe('')
+    expect(hide).toHaveAttribute('title', 'Jangan tampilkan lagi hari ini')
+    expect(hide.querySelector('svg')).not.toBeNull()
+    // Keduanya berdampingan di wadah sudut, di luar baris aksi.
+    expect(hide.parentElement).toBe(close.parentElement)
+    expect(hide.parentElement).toHaveClass('backup-banner-corner')
+    expect(hide.closest('.backup-banner-actions')).toBeNull()
+    expect(close.closest('.backup-banner-actions')).toBeNull()
+  })
+})
+
+describe('jangan tampilkan lagi hari ini', () => {
+  it('menyembunyikan sampai akhir hari Jakarta, reload tetap sembunyi, besok muncul lagi', async () => {
+    // 23 Des 2026 10.00 WIB.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-23T03:00:00Z'))
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const first = render(<BackupBanner onExport={() => {}} />)
+    await user.click(screen.getByRole('button', { name: 'Jangan tampilkan lagi hari ini' }))
+    expect(screen.queryByRole('status', { name: 'Pengingat cadangan JSON' })).not.toBeInTheDocument()
+    expect(useAppStore.getState().exportHiddenOnDate).toBe('2026-12-23')
+    expect(JSON.parse(localStorage.getItem('petanara-json-backup')!).hiddenOnDate).toBe(
+      '2026-12-23',
+    )
+    first.unmount()
+
+    // Reload pada hari yang sama (malamnya): tetap tidak muncul.
+    vi.setSystemTime(new Date('2026-12-23T15:00:00Z')) // 22.00 WIB
+    const second = render(<BackupBanner onExport={() => {}} />)
+    expect(screen.queryByRole('status', { name: 'Pengingat cadangan JSON' })).not.toBeInTheDocument()
+    second.unmount()
+
+    // Besok pagi Jakarta: muncul lagi karena syarat kata terpenuhi.
+    vi.setSystemTime(new Date('2026-12-24T01:00:00Z')) // 08.00 WIB 24 Des
+    render(<BackupBanner onExport={() => {}} />)
+    expect(screen.getByRole('status', { name: 'Pengingat cadangan JSON' })).toBeInTheDocument()
   })
 })

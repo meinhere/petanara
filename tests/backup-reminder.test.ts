@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   BACKUP_INTERVAL_MS,
   BACKUP_SNOOZE_MS,
+  backupJakartaDateKey,
   daysSinceExport,
+  loadBackupState,
+  saveBackupState,
   shouldRemindBackup,
 } from '../src/lib/backupReminder'
 
@@ -79,5 +82,36 @@ describe('daysSinceExport', () => {
     expect(daysSinceExport(isoDaysAgo(0), NOW)).toBe(0)
     expect(daysSinceExport(null, NOW)).toBeNull()
     expect(daysSinceExport('rusak', NOW)).toBeNull()
+  })
+})
+
+describe('jangan tampilkan lagi hari ini (Asia/Jakarta)', () => {
+  it('kunci tanggal mengikuti kalender Jakarta, bukan UTC', () => {
+    // 17.30 UTC = 00.30 WIB hari berikutnya.
+    expect(backupJakartaDateKey(new Date('2026-12-23T17:30:00Z'))).toBe('2026-12-24')
+    expect(backupJakartaDateKey(new Date('2026-12-23T16:59:00Z'))).toBe('2026-12-23')
+  })
+
+  it('disembunyikan sepanjang hari yang sama, muncul lagi besok', () => {
+    const hiddenOnDate = '2026-12-23'
+    const base = { lastExportAt: null, snoozeUntil: null, hiddenOnDate, totalWords: 5000 }
+    // Pagi dan malam hari yang sama di Jakarta (UTC+7).
+    expect(shouldRemindBackup({ ...base, now: new Date('2026-12-23T01:00:00Z') })).toBe(false)
+    expect(shouldRemindBackup({ ...base, now: new Date('2026-12-23T16:59:00Z') })).toBe(false)
+    // Lewat tengah malam Jakarta: boleh muncul lagi.
+    expect(shouldRemindBackup({ ...base, now: new Date('2026-12-23T17:00:00Z') })).toBe(true)
+    expect(shouldRemindBackup({ ...base, now: new Date('2026-12-24T03:00:00Z') })).toBe(true)
+  })
+
+  it('penanda tanggal tersimpan dan termuat lagi dari localStorage', () => {
+    localStorage.clear()
+    saveBackupState({ lastExportAt: null, snoozeUntil: null, hiddenOnDate: '2026-12-23' })
+    expect(loadBackupState().hiddenOnDate).toBe('2026-12-23')
+    localStorage.setItem(
+      'petanara-json-backup',
+      JSON.stringify({ lastExportAt: null, snoozeUntil: null, hiddenOnDate: 'rusak' }),
+    )
+    expect(loadBackupState().hiddenOnDate).toBeNull()
+    localStorage.clear()
   })
 })

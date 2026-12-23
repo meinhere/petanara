@@ -15,6 +15,9 @@ test('nara in-app analisis bab, terima usulan, kuota habis', async ({ page }, te
   await page.route('**/functions/v1/nara', async (route) => {
     naraCalls += 1
     if (naraCalls === 1) {
+      // Tahan jawaban sebentar agar keadaan berjalan bisa diperiksa:
+      // kontrol nonaktif dan klik berulang tidak mengirim dua kali.
+      await new Promise((resolve) => setTimeout(resolve, 2500))
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -57,6 +60,10 @@ test('nara in-app analisis bab, terima usulan, kuota habis', async ({ page }, te
   })
 
   await page.goto('/')
+  // Tunggu aplikasi selesai memuat agar seeding IndexedDB tidak
+  // ditimpa autosave proyek kosong (flake seeding).
+  await expect(page.getByText(/dari 8 tahap/).first()).toBeVisible()
+  await page.waitForTimeout(500)
   await page.evaluate(async () => {
     const legacy = {
       schemaVersion: 6,
@@ -189,9 +196,35 @@ test('nara in-app analisis bab, terima usulan, kuota habis', async ({ page }, te
   expect(await head.boundingBox()).toEqual(headBoxBefore)
   await expect(head).toBeVisible()
 
-  await page.getByRole('button', { name: /Analisis bab/ }).first().click()
+  const analisisBtn = page.locator('.nara-drawer-open').getByRole('button', { name: /Analisis bab/ })
+  await analisisBtn.click()
+  // Selama permintaan berjalan: semua aksi + kolom tanya nonaktif,
+  // indikator tampil, klik paksa berulang tidak menambah panggilan.
+  await expect(page.getByText(/sedang membaca… tunggu/).first()).toBeVisible()
+  await expect(page.locator('.nara-drawer-open').getByRole('button', { name: /Nara membaca/ })).toBeDisabled()
+  await expect(page.locator('.nara-drawer-open').getByRole('button', { name: /Cek konsistensi/ })).toBeDisabled()
+  await expect(page.getByLabel(/Tanya Nara/)).toBeDisabled()
+  await page.locator('.nara-drawer-open').getByRole('button', { name: /Nara membaca/ }).dispatchEvent('click')
+  await page.locator('.nara-drawer-open').getByRole('button', { name: /Uji hook/ }).dispatchEvent('click')
   await expect(page.getByText('Hook kuat, taruhan belum terasa.').first()).toBeVisible()
-  await expect(page.getByText(/Kredit tersisa 147\/150/).first()).toBeVisible()
+  expect(naraCalls).toBe(1)
+  await expect(analisisBtn).toBeEnabled()
+  await expect(page.getByLabel(/Tanya Nara/)).toBeEnabled()
+  await expect(page.getByText('147/150 kredit').first()).toBeVisible()
+  // Header satu baris: pil kredit dan tombol X sejajar, X tidak turun.
+  const kreditBox = await page.getByText('147/150 kredit').first().boundingBox()
+  const closeBox = await page.getByRole('button', { name: 'Tutup Nara' }).boundingBox()
+  const headBox = await head.boundingBox()
+  expect(kreditBox).not.toBeNull()
+  expect(closeBox).not.toBeNull()
+  expect(headBox).not.toBeNull()
+  const centerY = (box: { y: number; height: number }) => box.y + box.height / 2
+  expect(Math.abs(centerY(closeBox!) - centerY(kreditBox!))).toBeLessThan(6)
+  expect(closeBox!.x).toBeGreaterThan(kreditBox!.x + kreditBox!.width - 1)
+  expect(headBox!.height).toBeLessThan(90)
+  await head.screenshot({
+    path: `verification/nara-header-kredit-${testInfo.project.name}.png`,
+  })
   await expect(page.getByText(/Darma, pemburu senior/).first()).toBeVisible()
 
   await page.screenshot({

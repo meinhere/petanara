@@ -18,6 +18,27 @@ export interface BackupState {
   lastExportAt: string | null
   /** Pengingat ditunda sampai waktu ini (ISO 8601); null bila tidak ditunda. */
   snoozeUntil: string | null
+  /**
+   * Tanggal Asia/Jakarta (YYYY-MM-DD) saat pengguna menekan
+   * "Jangan tampilkan lagi hari ini"; pengingat disembunyikan
+   * sepanjang tanggal itu dan boleh muncul lagi besoknya.
+   * Lokal per perangkat/browser, bukan data proyek tersinkron.
+   */
+  hiddenOnDate: string | null
+}
+
+const jakartaFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** Kunci tanggal Asia/Jakarta (YYYY-MM-DD) untuk sebuah waktu. */
+export function backupJakartaDateKey(date: Date): string {
+  const parts = jakartaFormatter.formatToParts(date)
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
 }
 
 function parseTime(value: string | null): number | null {
@@ -29,18 +50,22 @@ function parseTime(value: string | null): number | null {
 export interface BackupReminderInput {
   lastExportAt: string | null
   snoozeUntil: string | null
+  /** Tanggal Jakarta pengingat disembunyikan hari itu; opsional. */
+  hiddenOnDate?: string | null
   totalWords: number
   now: Date
 }
 
 /**
  * Apakah pengingat ekspor JSON jatuh tempo sekarang:
+ * - disembunyikan untuk hari ini (tanggal Jakarta sama) → tidak;
  * - sedang ditunda (snooze belum lewat) → tidak;
  * - belum pernah ekspor → hanya bila naskah sudah lebih dari 1.000 kata;
  * - sudah pernah ekspor → bila ekspor terakhir lebih dari 7 hari lalu.
  * Timestamp rusak diperlakukan sebagai belum pernah ekspor.
  */
 export function shouldRemindBackup(input: BackupReminderInput): boolean {
+  if (input.hiddenOnDate && input.hiddenOnDate === backupJakartaDateKey(input.now)) return false
   const nowMs = input.now.getTime()
   const snoozeMs = parseTime(input.snoozeUntil)
   if (snoozeMs !== null && nowMs < snoozeMs) return false
@@ -59,14 +84,18 @@ export function daysSinceExport(lastExportAt: string | null, now: Date): number 
 export function loadBackupState(): BackupState {
   try {
     const raw = localStorage.getItem(BACKUP_KEY)
-    if (!raw) return { lastExportAt: null, snoozeUntil: null }
+    if (!raw) return { lastExportAt: null, snoozeUntil: null, hiddenOnDate: null }
     const parsed = JSON.parse(raw) as Record<string, unknown>
     return {
       lastExportAt: typeof parsed.lastExportAt === 'string' ? parsed.lastExportAt : null,
       snoozeUntil: typeof parsed.snoozeUntil === 'string' ? parsed.snoozeUntil : null,
+      hiddenOnDate:
+        typeof parsed.hiddenOnDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.hiddenOnDate)
+          ? parsed.hiddenOnDate
+          : null,
     }
   } catch {
-    return { lastExportAt: null, snoozeUntil: null }
+    return { lastExportAt: null, snoozeUntil: null, hiddenOnDate: null }
   }
 }
 

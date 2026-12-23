@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import NaraPanel from '../src/features/mentor/NaraPanel'
@@ -58,13 +59,95 @@ describe('panel Nara in-app', () => {
     await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
 
     expect(await screen.findByText('Hook kuat, taruhan belum terasa.')).toBeInTheDocument()
-    expect(screen.getByText(/Kredit tersisa 147\/150/)).toBeInTheDocument()
+    expect(screen.getByText('147/150 kredit')).toBeInTheDocument()
+    expect(screen.getByLabelText('Kredit tersisa 147 dari 150')).toBeInTheDocument()
     expect(screen.getByText(/Darma, pemburu senior/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /Terima/ }))
     const graph = useAppStore.getState().data.project.storyGraph
     expect(graph.nodes.some((node) => node.name === 'Darma')).toBe(true)
     expect(screen.getByText(/Diterima — masuk Peta Cerita/)).toBeInTheDocument()
+  })
+
+
+  it('klik berulang saat permintaan berjalan tidak mengirim dua kali', async () => {
+    let calls = 0
+    let resolveTransport: (value: { data: unknown; error: null }) => void = () => {}
+    setNaraTransportForTests(() => {
+      calls += 1
+      return new Promise((resolve) => {
+        resolveTransport = resolve
+      })
+    })
+
+    function Wrapper() {
+      const [kredit, setKredit] = useState<number | null>(147)
+      return (
+        <NaraPanel
+          editor={{ label: 'Bab 1', judul: 'Kontrak Terakhir', teks: 'Arka memburu naga.' }}
+          kredit={kredit}
+          onKreditChange={setKredit}
+          onClose={() => {}}
+        />
+      )
+    }
+    render(<Wrapper />)
+    // Header: pil kredit ringkas dan tombol X sama-sama di kepala panel.
+    expect(screen.getByText('147/150 kredit')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tutup Nara' })).toBeInTheDocument()
+
+    const analisis = screen.getByRole('button', { name: /Analisis bab/ })
+    const tanya = screen.getByLabelText(/Tanya Nara/)
+    await userEvent.type(tanya, 'Apakah hook-nya kuat?')
+    const kirim = screen.getByRole('button', { name: /Kirim pertanyaan/ })
+
+    fireEvent.click(analisis)
+    // Klik kedua yang sangat cepat (sebelum render ulang) dan klik
+    // aksi lain/kirim tidak boleh membuat permintaan kedua.
+    fireEvent.click(analisis)
+    fireEvent.click(screen.getByRole('button', { name: /Cek konsistensi/ }))
+    fireEvent.click(kirim)
+    expect(calls).toBe(1)
+
+    // Selama berjalan semua kontrol nonaktif + indikator tampil.
+    expect(screen.getByText(/sedang membaca/)).toBeInTheDocument()
+    for (const button of screen.getAllByRole('button')) {
+      if (button.getAttribute('aria-label') === 'Tutup Nara') continue
+      expect(button).toBeDisabled()
+    }
+    expect(tanya).toBeDisabled()
+
+    await act(async () => {
+      resolveTransport({
+        data: {
+          laporan: {
+            ringkasan: 'Hook kuat.',
+            temuan: [],
+            pertanyaan: [],
+            usulan_fakta: [
+              {
+                jenis: 'node',
+                isi: 'Darma perlu masuk Peta Cerita.',
+                node_kind: 'tokoh',
+                nama: 'Darma',
+              },
+            ],
+          },
+          kredit_tersisa: 144,
+          penyedia: 'Cloudflare · uji',
+        },
+        error: null,
+      })
+    })
+
+    // Sesudah selesai kontrol aktif lagi, Terima/Tolak bisa dipakai,
+    // dan kredit hanya terpotong sekali (147 -> 144 untuk 3 kredit).
+    expect(await screen.findByText('Hook kuat.')).toBeInTheDocument()
+    expect(screen.getByText('144/150 kredit')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Analisis bab/ })).toBeEnabled()
+    expect(screen.getByLabelText(/Tanya Nara/)).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Terima/ })).toBeEnabled()
+    expect(calls).toBe(1)
   })
 
   it('kuota habis menampilkan pesan jujur', async () => {

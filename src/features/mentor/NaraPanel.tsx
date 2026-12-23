@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useAppStore } from '../../lib/store'
 import { useSyncStore } from '../../lib/sync/store'
 import type { NaraActionId, NaraReport, StageId } from '../../lib/types'
@@ -43,7 +43,7 @@ const SEVERITY_LABELS: Record<string, string> = {
   rendah: 'Prioritas rendah',
 }
 
-function ReportCard({ report }: { report: NaraReport }) {
+function ReportCard({ report, disabled = false }: { report: NaraReport; disabled?: boolean }) {
   const decide = useAppStore((state) => state.decideNaraSuggestion)
   const [pesan, setPesan] = useState<string | null>(null)
   return (
@@ -95,6 +95,7 @@ function ReportCard({ report }: { report: NaraReport }) {
                   <button
                     type="button"
                     className="btn btn-secondary btn-small"
+                    disabled={disabled}
                     onClick={() => setPesan(decide(report.id, usulan.id, 'diterima'))}
                   >
                     <CheckIcon /> Terima
@@ -102,6 +103,7 @@ function ReportCard({ report }: { report: NaraReport }) {
                   <button
                     type="button"
                     className="btn btn-ghost btn-small"
+                    disabled={disabled}
                     onClick={() => setPesan(decide(report.id, usulan.id, 'ditolak'))}
                   >
                     Tolak
@@ -131,6 +133,9 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
   const syncStatus = useSyncStore((state) => state.status)
   const user = useSyncStore((state) => state.user)
   const [busyAction, setBusyAction] = useState<NaraActionId | null>(null)
+  // Penjaga sinkron: state busyAction belum tentu ter-render saat
+  // klik kedua yang sangat cepat masuk, jadi ref yang memutuskan.
+  const busyRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [diagnostik, setDiagnostik] = useState<string | null>(null)
   const [kreditInternal, setKreditInternal] = useState<number | null>(null)
@@ -150,7 +155,8 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
   const latest = reports[reports.length - 1]
 
   const run = async (action: NaraActionDef, pertanyaan?: string) => {
-    if (busyAction) return
+    if (busyRef.current) return
+    busyRef.current = true
     setBusyAction(action.id)
     setError(null)
     setDiagnostik(null)
@@ -178,12 +184,13 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
         setError('Nara sedang tidak bisa menjawab. Coba lagi sebentar.')
       }
     } finally {
+      busyRef.current = false
       setBusyAction(null)
     }
   }
 
   return (
-    <section className="mentor-card nara-panel" aria-label={`${MENTOR_NAME} in-app`}>
+    <section className="mentor-card nara-panel" aria-label={`${MENTOR_NAME} in-app`} aria-busy={busyAction !== null}>
       <div className="mentor-head">
         <span className="mentor-avatar" aria-hidden="true">
           <FeatherIcon />
@@ -192,8 +199,13 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
           {MENTOR_NAME} <span className="mentor-subtitle">mentor menulismu</span>
         </span>
         {kredit !== null && (
-          <span className="nara-kredit" role="status">
-            Kredit tersisa {kredit}/{NARA_DAILY_CREDITS}
+          <span
+            className="nara-kredit"
+            role="status"
+            aria-label={`Kredit tersisa ${kredit} dari ${NARA_DAILY_CREDITS}`}
+            title={`Kredit tersisa ${kredit}/${NARA_DAILY_CREDITS}`}
+          >
+            {kredit}/{NARA_DAILY_CREDITS} kredit
           </span>
         )}
         {onClose && (
@@ -252,6 +264,11 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
               </button>
             ))}
           </div>
+          {busyAction !== null && (
+            <p className="nara-busy" role="status">
+              {MENTOR_NAME} sedang membaca… tunggu jawabannya sebelum meminta lagi.
+            </p>
+          )}
         </>
       )}
 
@@ -264,7 +281,7 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
         </div>
       )}
 
-      {latest && <ReportCard report={latest} />}
+      {latest && <ReportCard report={latest} disabled={busyAction !== null} />}
 
       {reports.length > 1 && (
         <div className="nara-history">
@@ -278,7 +295,7 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
           </button>
           {showHistory &&
             [...reports.slice(0, -1)].reverse().map((report) => (
-              <ReportCard key={report.id} report={report} />
+              <ReportCard key={report.id} report={report} disabled={busyAction !== null} />
             ))}
         </div>
       )}
@@ -300,6 +317,7 @@ export default function NaraPanel({ stageId, editor, kredit: kreditProp, onKredi
               className="input nara-ask-input"
               rows={2}
               value={question}
+              disabled={busyAction !== null}
               onChange={(event) => setQuestion(event.target.value)}
               placeholder="Mis. apakah motivasi tokohku sudah cukup kuat?"
             />

@@ -98,6 +98,48 @@ test('peta cerita graph tokoh tujuan halangan', async ({ page }, testInfo) => {
   await expect(page.getByRole('button', { name: 'Tempat Sarang Api Terakhir' })).toBeVisible()
   await expect(page.getByText('5 simpul · 1 garis')).toBeVisible()
 
+  // Tanpa blok footer: kanvas memakai ruang sampai dasar viewport.
+  await expect(page.locator('.story-graph-footer')).toHaveCount(0)
+  const canvasBox = await page.locator('.story-graph-canvas').boundingBox()
+  const viewport = page.viewportSize()!
+  expect(canvasBox).not.toBeNull()
+  expect(canvasBox!.y + canvasBox!.height).toBeGreaterThanOrEqual(viewport.height - 1)
+
+  if (testInfo.project.name.includes('mobile')) {
+    // Mobile: ikon info kecil melayang di sudut peta (target ≥44px,
+    // di dalam area kanvas) membuka modal daftar interaksi.
+    const infoBtn = page.getByRole('button', { name: 'Cara memakai Peta Cerita' })
+    await expect(infoBtn).toBeVisible()
+    const btnBox = await infoBtn.boundingBox()
+    expect(btnBox!.width).toBeGreaterThanOrEqual(44)
+    expect(btnBox!.height).toBeGreaterThanOrEqual(44)
+    expect(btnBox!.y).toBeGreaterThanOrEqual(canvasBox!.y)
+    expect(btnBox!.y + btnBox!.height).toBeLessThanOrEqual(canvasBox!.y + canvasBox!.height)
+    await page.screenshot({
+      path: `verification/peta-cerita-ikon-info-${testInfo.project.name}.png`,
+    })
+    await infoBtn.click()
+    const infoDialog = page.getByRole('dialog', { name: 'Cara memakai Peta Cerita' })
+    await expect(infoDialog).toBeVisible()
+    await expect(infoDialog.getByText(/Seret titik emas/)).toBeVisible()
+    await expect(infoDialog.getByText(/Cubit dua jari/)).toBeVisible()
+    await expect(infoDialog.getByText(/Hubungkan ke…/)).toBeVisible()
+    await page.screenshot({
+      path: `verification/peta-cerita-info-${testInfo.project.name}.png`,
+    })
+    await page.getByRole('button', { name: 'Tutup cara memakai Peta Cerita' }).click()
+    await expect(infoDialog).toBeHidden()
+  } else {
+    // Desktop: petunjuk ringkas melayang di atas kanvas, tanpa ikon
+    // info dan tanpa modal.
+    await expect(page.getByText(/seret titik emas untuk menghubungkan/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cara memakai Peta Cerita' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Cara memakai Peta Cerita' })).toHaveCount(0)
+    await page.screenshot({
+      path: `verification/peta-cerita-info-${testInfo.project.name}.png`,
+    })
+  }
+
   // Tambah tujuan lalu hubungkan dari kartu Arka (jalur tombol).
   await page.getByLabel('Jenis simpul baru').selectOption('tujuan')
   await page.getByLabel('Nama simpul baru').fill('Melindungi Kael')
@@ -110,6 +152,24 @@ test('peta cerita graph tokoh tujuan halangan', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: 'Identitas & peran' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Tujuan & halangan' })).toBeVisible()
   await expect(page.getByLabel('Keahlian')).toBeVisible()
+  // Badge jenis tepat tengah terhadap bordernya: pusat teks badge
+  // sejajar pusat kotak badge (vertikal & horizontal).
+  const badgeOffset = await page.evaluate(() => {
+    const chip = document.querySelector('.story-node-card-chip')!
+    const range = document.createRange()
+    range.selectNodeContents(chip)
+    const text = range.getBoundingClientRect()
+    const box = chip.getBoundingClientRect()
+    return {
+      dx: Math.abs(text.x + text.width / 2 - (box.x + box.width / 2)),
+      dy: Math.abs(text.y + text.height / 2 - (box.y + box.height / 2)),
+    }
+  })
+  expect(badgeOffset.dx).toBeLessThan(2)
+  expect(badgeOffset.dy).toBeLessThan(2)
+  await page.screenshot({
+    path: `verification/peta-cerita-kartu-terpilih-${testInfo.project.name}.png`,
+  })
   await page.getByLabel('Keahlian').fill('Membaca jejak dan memasang jerat')
   // Di HP kartu profil full screen, bukan bottom sheet separuh.
   if (testInfo.project.name.includes('mobile')) {
