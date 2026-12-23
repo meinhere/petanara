@@ -123,7 +123,7 @@ describe('migrasi Peta Cerita', () => {
       updatedAt: '2026-12-22T00:00:00.000Z',
     }
     const migrated = migrateState(JSON.parse(JSON.stringify(legacy)))
-    expect(migrated.schemaVersion).toBe(6)
+    expect(migrated.schemaVersion).toBe(7)
     expect(migrated.project.outline[0]?.content.text).toBe('Arka memburu naga.')
     expect(migrated.project.scenes[0]?.content.text).toBe('Api biru menyala.')
     expect(migrated.project.storyGraph.nodes).toHaveLength(4)

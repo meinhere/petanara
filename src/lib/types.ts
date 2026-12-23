@@ -240,6 +240,67 @@ export interface StoryGraph {
 
 export const EMPTY_STORY_GRAPH: StoryGraph = { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] }
 
+/**
+ * Nara in-app (skema 7): laporan mentor terstruktur tersimpan per
+ * proyek (maks 20 terakhir). Usulan fakta tidak pernah langsung masuk
+ * data cerita — pengguna menerima/menolaknya satu per satu, dan yang
+ * diterima masuk Peta Cerita. Nara tidak pernah menulis naskah.
+ */
+export type NaraActionId =
+  | 'uji-tahap'
+  | 'apa-yang-kurang'
+  | 'tantang-keputusan'
+  | 'analisis-bab'
+  | 'cek-konsistensi'
+  | 'uji-hook'
+  | 'analisis-mendalam'
+  | 'tanya-bebas'
+
+export type NaraFindingSeverity = 'tinggi' | 'sedang' | 'rendah'
+
+export interface NaraFinding {
+  kategori: string
+  keparahan: NaraFindingSeverity
+  bukti: string
+  saran: string
+}
+
+export type NaraSuggestionKind = 'node' | 'edge' | 'catatan'
+export type NaraSuggestionStatus = 'menunggu' | 'diterima' | 'ditolak'
+
+export interface NaraSuggestion {
+  id: string
+  jenis: NaraSuggestionKind
+  /** Kalimat usulan yang dibaca pengguna pada kartu Terima/Tolak. */
+  isi: string
+  status: NaraSuggestionStatus
+  /** Untuk jenis node: jenis node Peta Cerita yang akan dibuat. */
+  nodeKind?: StoryNodeKind
+  nama?: string
+  /** Untuk jenis edge: nama node asal/tujuan (dicocokkan saat diterima). */
+  dari?: string
+  ke?: string
+  edgeKind?: StoryEdgeKind
+  label?: string
+  /** Untuk jenis catatan: nama node tujuan catatan. */
+  target?: string
+}
+
+export interface NaraReport {
+  id: string
+  /** Waktu laporan dibuat (ISO 8601). */
+  waktu: string
+  aksi: NaraActionId
+  /** Label konteks manusiawi, mis. "Tahap Kota Karakter" / "Bab 3". */
+  konteks: string
+  ringkasan: string
+  temuan: NaraFinding[]
+  pertanyaan: string[]
+  usulan: NaraSuggestion[]
+  /** Penyedia/model yang menjawab, untuk transparansi. */
+  penyedia?: string
+}
+
 export interface ProjectData {
   judul: string
   /** Judul novel sementara dari tahap 8; sumber judul ekspor. */
@@ -261,10 +322,12 @@ export interface ProjectData {
   covers: BookCovers
   /** Graph Peta Cerita (skema 6). */
   storyGraph: StoryGraph
+  /** Riwayat laporan Nara in-app, terbaru di akhir (skema 7). */
+  naraReports: NaraReport[]
 }
 
 export interface ProjectState {
-  schemaVersion: 6
+  schemaVersion: 7
   project: ProjectData
   completed: StageId[]
   /** Kartu perayaan 8/8 hanya ditampilkan sekali. */
@@ -303,11 +366,12 @@ export const EMPTY_PROJECT: ProjectData = {
   exports: [],
   covers: { ...EMPTY_COVERS },
   storyGraph: { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] },
+  naraReports: [],
 }
 
 export function createEmptyState(): ProjectState {
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     project: {
       ...EMPTY_PROJECT,
       lokasi: [...EMPTY_PROJECT.lokasi],
@@ -318,6 +382,7 @@ export function createEmptyState(): ProjectState {
       exports: [],
       covers: { ...EMPTY_COVERS },
       storyGraph: { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] },
+      naraReports: [],
     },
     completed: [],
     celebrationSeen: false,

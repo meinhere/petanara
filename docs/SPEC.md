@@ -236,3 +236,25 @@ migrasi idempoten tidak menumbuhkannya lagi. Batas: 300 node,
 masuk prompt Nara; panel Referensi editor menampilkan node relevan
 scene aktif. Kanvas SVG buatan sendiri, tanpa dependensi baru dan
 tanpa three.js.
+
+## Nara In-App (23 Desember 2026, skema 7)
+
+Pendekatan C: panel Nara sadar konteks dibuka dari tombol ikon
+melayang di tepi kanan layar pulau/tahap dan editor, sebagai
+drawer kanan (layar penuh di HP), berbasis aksi terstruktur (uji tahap, apa
+yang kurang, tantang keputusan; analisis bab, cek konsistensi Peta
+Cerita, uji hook, analisis mendalam) + tanya bebas pelengkap.
+Laporan JSON terstruktur (ringkasan, temuan berbukti, pertanyaan,
+usulan fakta); usulan hanya masuk Peta Cerita lewat kartu
+Terima/Tolak pengguna. Nara tidak pernah menulis/menimpa naskah.
+Riwayat maks 20 laporan per proyek (skema 7, migrasi deterministik
+dari v1–v6, naskah tidak berubah). Backend: Supabase Edge Function
+`nara` (verifikasi JWT, kuota 150 kredit/pengguna/hari (fase pengguna tunggal) reset tengah
+malam WIB lewat tabel `nara_usage` + RPC atomik, kredit dikembalikan
+bila semua penyedia gagal) memanggil Cloudflare Workers AI gratis
+(Gemma 4 26B harian, Gemma-SEA-LION-v4-27B untuk analisis mendalam)
+lalu Groq `openai/gpt-oss-120b` sebagai cadangan; keduanya tidak
+melatih model dari prompt. Kunci hanya di secret Edge Function.
+Keadaan belum login/belum dikonfigurasi/kuota habis jujur, dan
+salin-prompt lama tetap menjadi jalan keluar. Panduan pasang:
+`docs/NARA-SETUP.md`.

@@ -40,18 +40,42 @@ export function readSupabaseEnv(): { url: string; anonKey: string } | null {
   return { url, anonKey }
 }
 
+type SupabaseClientInstance = ReturnType<
+  // Skema tabel tidak digenerate; RLS + validasi dokumen menjaga keamanan.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  typeof import('@supabase/supabase-js').createClient<any, any, any>
+>
+
+let sharedClient: Promise<SupabaseClientInstance> | null = null
+let sharedClientKey = ''
+
+/** Satu instance klien Supabase untuk sinkronisasi + Edge Function Nara. */
+export function getSupabaseClient(
+  url: string,
+  anonKey: string,
+): Promise<SupabaseClientInstance> {
+  const key = `${url}|${anonKey}`
+  if (!sharedClient || sharedClientKey !== key) {
+    sharedClientKey = key
+    sharedClient = import('@supabase/supabase-js').then(({ createClient }) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      createClient<any, any, any>(url, anonKey, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      }),
+    )
+  }
+  return sharedClient
+}
+
 export async function createSupabaseSyncClient(
   url: string,
   anonKey: string,
 ): Promise<SyncClient> {
-  const { createClient } = await import('@supabase/supabase-js')
-  const supabase = createClient(url, anonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-    },
-  })
+  const supabase = await getSupabaseClient(url, anonKey)
 
   const toUser = (user: { id: string; email?: string } | null): SyncUser | null =>
     user ? { id: user.id, email: user.email ?? '' } : null
@@ -186,4 +210,22 @@ export async function createSupabaseSyncClient(
       }
     },
   }
+}
+
+/**
+ * Panggil Edge Function "nara" dengan sesi pengguna yang sedang masuk.
+ * Kunci penyedia AI tidak pernah ada di frontend — hanya di secret
+ * Edge Function. Mengembalikan { data, error } apa adanya dari
+ * supabase-js agar pemanggil bisa membedakan kuota habis vs gangguan.
+ */
+export async function invokeNaraFunction(
+  payload: unknown,
+): Promise<{ data: unknown; error: unknown }> {
+  const env = readSupabaseEnv()
+  if (!env) return { data: null, error: new Error('supabase-belum-dikonfigurasi') }
+  const supabase = await getSupabaseClient(env.url, env.anonKey)
+  const { data, error } = await supabase.functions.invoke('nara', {
+    body: payload as Record<string, unknown>,
+  })
+  return { data, error }
 }

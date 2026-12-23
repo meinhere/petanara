@@ -42,12 +42,12 @@ describe('panel tahap 1', () => {
     expect(screen.getByRole('button', { name: /Selesaikan & lanjut ke Gunung Dunia/ })).toBeEnabled()
   })
 
-  it('menampilkan kartu mentor dengan tombol salin prompt', () => {
+  it('tidak lagi memuat kartu mentor — Nara pindah ke drawer kanan', () => {
     render(<StagePanel />)
     expect(
-      screen.getByRole('region', { name: 'Nara, mentor menulismu' }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Salin prompt/ })).toBeInTheDocument()
+      screen.queryByRole('region', { name: 'Nara, mentor menulismu' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Salin prompt/ })).not.toBeInTheDocument()
   })
 })
 

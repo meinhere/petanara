@@ -9,7 +9,6 @@ import {
   unlockRequirement,
 } from './stages'
 import { useAppStore } from '../../lib/store'
-import MentorCard from '../mentor/MentorCard'
 import SerialPanel from '../serial/SerialPanel'
 import {
   StageEightFields,
@@ -266,7 +265,6 @@ export default function StagePanel() {
               </ul>
             </section>
 
-            <MentorCard stageId={stage.id} />
           </>
         ) : (
           <>
@@ -282,10 +280,9 @@ export default function StagePanel() {
             <p className="preview-note">
               {stage.completionRule}{' '}
               {state === 'current'
-                ? 'Tahap ini terbuka — formulirnya menyusul pada irisan berikutnya. Mentor di bawah sudah bisa kamu pakai.'
+                ? 'Tahap ini terbuka — formulirnya menyusul pada irisan berikutnya. Mentor Nara bisa kamu buka dari tombol di tepi kanan layar.'
                 : 'Formulir tahap ini menyusul pada irisan berikutnya.'}
             </p>
-            <MentorCard stageId={stage.id} />
           </>
         )}
       </div>

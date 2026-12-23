@@ -4044,3 +4044,315 @@ textarea.input {
   .story-node-card { width: 100%; max-height: none; border-left: 0; border-top: 1px solid var(--line); }
   .story-graph-add .input, .story-graph-add .btn { flex: 1 1 140px; min-height: 48px; }
 }
+
+/* ---------- Nara in-app ---------- */
+
+.nara-panel .mentor-head {
+  flex-wrap: wrap;
+}
+
+.nara-kredit {
+  margin-left: auto;
+  font-size: var(--text-small);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: var(--surface);
+}
+
+.nara-state {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.nara-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.nara-ask {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.nara-ask-label {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.nara-ask-input {
+  width: 100%;
+  resize: vertical;
+}
+
+.nara-report {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.nara-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.nara-report-meta {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.nara-report-summary {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.nara-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.nara-finding {
+  display: grid;
+  gap: 2px;
+  border-left: 3px solid var(--line);
+  padding-left: var(--space-2);
+  line-height: 1.5;
+}
+
+.nara-finding-tinggi {
+  border-left-color: var(--danger, #b3402a);
+}
+
+.nara-finding-sedang {
+  border-left-color: var(--gold);
+}
+
+.nara-finding-head {
+  font-weight: 700;
+  font-size: var(--text-small);
+}
+
+.nara-finding-bukti {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.nara-questions ol {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.2em;
+  line-height: 1.55;
+}
+
+.nara-suggestions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.nara-suggestion {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--space-2) var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.nara-suggestion p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.nara-suggestion-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.nara-suggestion-status {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.nara-report-pesan {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.nara-history {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.nara-fallback summary {
+  cursor: pointer;
+  font-size: var(--text-small);
+  color: var(--muted);
+  padding: var(--space-1) 0;
+}
+
+.nara-fallback .mentor-card {
+  margin-top: var(--space-2);
+}
+
+/* Tombol ikon Nara melayang di tepi kanan tengah layar: menghindari
+   topbar, tab bawah editor, dan tombol tahap sebelum/sesudah. */
+.nara-fab {
+  position: fixed;
+  right: var(--space-4);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 10px 16px 10px 14px;
+  border: 1px solid var(--sea-deep);
+  border-radius: var(--radius-chip);
+  background: var(--sea);
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 700;
+  box-shadow: var(--shadow-lift);
+  cursor: pointer;
+  transition: filter var(--motion-hover), transform var(--motion-hover);
+}
+
+[data-theme="night"] .nara-fab {
+  color: #0b1d24;
+}
+
+.nara-fab:hover {
+  filter: brightness(1.08);
+  transform: translateY(-50%) translateX(-2px);
+}
+
+.nara-fab .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.nara-fab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  color: var(--sea-deep);
+  font-size: var(--text-label);
+  font-weight: 800;
+}
+
+.nara-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  border: 0;
+  padding: 0;
+  background: rgba(11, 29, 36, 0.38);
+  cursor: pointer;
+}
+
+/* Drawer kanan: lebar nyaman untuk percakapan di desktop,
+   layar penuh di HP. Tetap terpasang saat tertutup (geser keluar)
+   agar keadaan panel tidak hilang. */
+.nara-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 47;
+  width: min(430px, 100vw);
+  height: 100dvh;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-lift);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateX(105%);
+  visibility: hidden;
+  transition: transform var(--motion-panel), visibility 0s linear 240ms;
+}
+
+.nara-drawer-open {
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform var(--motion-panel);
+}
+
+.nara-drawer-still {
+  transition: none;
+}
+
+.nara-drawer .nara-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  min-height: 100%;
+  align-content: start;
+  padding: var(--space-5) var(--space-4)
+    calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+}
+
+.nara-close {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.nara-context {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--sea-deep);
+}
+
+[data-theme="night"] .nara-context {
+  color: var(--sky);
+}
+
+@media (max-width: 760px) {
+  .nara-fab {
+    right: var(--space-2);
+    width: 56px;
+    height: 56px;
+    min-height: 56px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .nara-fab-label {
+    display: none;
+  }
+
+  .nara-drawer {
+    width: 100vw;
+    border-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-fab,
+  .nara-drawer {
+    transition: none;
+  }
+}

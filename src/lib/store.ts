@@ -9,6 +9,8 @@ import {
   type CoverSide,
   type ExportFormat,
   type ManuscriptContent,
+  type NaraReport,
+  type NaraSuggestionStatus,
   type OutlineChapter,
   type PlotBeatId,
   type ProjectData,
@@ -29,6 +31,7 @@ import {
   updateStoryEdge,
   updateStoryNode,
 } from './storyGraph'
+import { appendNaraReport, applyNaraSuggestion } from './nara'
 import { useMediaQuery } from './useMediaQuery'
 import * as repository from './repository'
 import type { LocalBookSummary } from './repository'
@@ -196,6 +199,17 @@ interface AppStore {
   addGraphEdge: (from: string, to: string, kind: StoryEdgeKind, label: string) => string | null
   updateGraphEdge: (id: string, patch: Partial<StoryEdge>) => void
   removeGraphEdge: (id: string) => void
+  /** Simpan laporan Nara ke riwayat proyek (maks 20 terakhir). */
+  addNaraReport: (report: NaraReport) => void
+  /**
+   * Terima/tolak usulan fakta Nara. Diterima = masuk Peta Cerita;
+   * naskah tidak pernah disentuh. Mengembalikan pesan hasil.
+   */
+  decideNaraSuggestion: (
+    reportId: string,
+    suggestionId: string,
+    status: Exclude<NaraSuggestionStatus, 'menunggu'>,
+  ) => string
   importData: (state: ProjectState) => Promise<void>
   /** Terapkan dokumen dari cloud (sinkronisasi V2.0) ke perangkat ini. */
   applySyncedData: (state: ProjectState, cloudProjectId?: string) => Promise<void>
@@ -1068,6 +1082,42 @@ export const useAppStore = create<AppStore>((set, get) => ({
     get().updateProject({
       storyGraph: removeStoryEdge(get().data.project.storyGraph, id),
     })
+  },
+
+  addNaraReport: (report) => {
+    get().updateProject({
+      naraReports: appendNaraReport(get().data.project, report),
+    })
+  },
+
+  decideNaraSuggestion: (reportId, suggestionId, status) => {
+    const project = get().data.project
+    const report = (project.naraReports ?? []).find((item) => item.id === reportId)
+    const suggestion = report?.usulan.find((item) => item.id === suggestionId)
+    if (!report || !suggestion || suggestion.status !== 'menunggu') {
+      return 'Usulan ini sudah diputuskan.'
+    }
+    let graph = project.storyGraph
+    let pesan = 'Usulan ditolak; tidak ada yang berubah.'
+    if (status === 'diterima') {
+      const applied = applyNaraSuggestion(graph, suggestion)
+      graph = applied.graph
+      pesan = applied.pesan
+    }
+    get().updateProject({
+      storyGraph: graph,
+      naraReports: (project.naraReports ?? []).map((item) =>
+        item.id === reportId
+          ? {
+              ...item,
+              usulan: item.usulan.map((entry) =>
+                entry.id === suggestionId ? { ...entry, status } : entry,
+              ),
+            }
+          : item,
+      ),
+    })
+    return pesan
   },
 
   clearJustCompleted: () => set({ justCompleted: null }),

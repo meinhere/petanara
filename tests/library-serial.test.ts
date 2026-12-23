@@ -77,7 +77,7 @@ describe('migrasi proyek tunggal lama ke rak buku', () => {
     const library = await getLibrary()
     expect(library.entries).toHaveLength(1)
     const loaded = await getState()
-    expect(loaded.schemaVersion).toBe(6)
+    expect(loaded.schemaVersion).toBe(7)
     expect(loaded.project.projectTitle).toBe('Pemburu Naga dan Pasangan Jiwa')
     expect(loaded.completed).toHaveLength(8)
     // Isi naskah tidak berubah sepatah kata pun oleh migrasi.
@@ -97,7 +97,7 @@ describe('migrasi proyek tunggal lama ke rak buku', () => {
     const migrated = importProject(
       JSON.stringify({ ...legacy, schemaVersion: 3 }),
     )
-    expect(migrated.schemaVersion).toBe(6)
+    expect(migrated.schemaVersion).toBe(7)
     expect(migrated.project.outline[0]?.status).toBe('draft')
     expect(migrated.project.outline[1]?.status).toBe('scene')
   })

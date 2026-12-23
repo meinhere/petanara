@@ -1,0 +1,124 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import NaraPanel from '../src/features/mentor/NaraPanel'
+import NaraDock from '../src/features/mentor/NaraDock'
+import { useAppStore } from '../src/lib/store'
+import { useSyncStore } from '../src/lib/sync/store'
+import { setNaraTransportForTests } from '../src/lib/naraClient'
+import { createEmptyState } from '../src/lib/types'
+
+describe('panel Nara in-app', () => {
+  beforeEach(() => {
+    const state = createEmptyState()
+    state.project.logline = 'Pemburu naga menerima kontrak terakhir.'
+    useAppStore.setState({ data: state, loaded: true })
+    useSyncStore.setState({
+      status: 'synced',
+      user: { id: 'u1', email: 'admin@petanara.local' },
+    })
+  })
+
+  afterEach(() => {
+    setNaraTransportForTests(null)
+  })
+
+  it('analisis bab menampilkan laporan, Terima memasukkan usulan ke Peta Cerita', async () => {
+    setNaraTransportForTests(async () => ({
+      data: {
+        laporan: {
+          ringkasan: 'Hook kuat, taruhan belum terasa.',
+          temuan: [
+            {
+              kategori: 'Taruhan',
+              keparahan: 'tinggi',
+              bukti: 'Arka memburu naga.',
+              saran: 'Sebutkan harga kegagalan lebih awal.',
+            },
+          ],
+          pertanyaan: ['Apa yang hilang bila Arka gagal?'],
+          usulan_fakta: [
+            {
+              jenis: 'node',
+              isi: 'Darma, pemburu senior, perlu masuk Peta Cerita.',
+              node_kind: 'tokoh',
+              nama: 'Darma',
+            },
+          ],
+        },
+        kredit_tersisa: 27,
+        penyedia: 'Cloudflare · uji',
+      },
+      error: null,
+    }))
+
+    render(
+      <NaraPanel editor={{ label: 'Bab 1', judul: 'Kontrak Terakhir', teks: 'Arka memburu naga.' }} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
+
+    expect(await screen.findByText('Hook kuat, taruhan belum terasa.')).toBeInTheDocument()
+    expect(screen.getByText(/Kredit tersisa 27\/30/)).toBeInTheDocument()
+    expect(screen.getByText(/Darma, pemburu senior/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Terima/ }))
+    const graph = useAppStore.getState().data.project.storyGraph
+    expect(graph.nodes.some((node) => node.name === 'Darma')).toBe(true)
+    expect(screen.getByText(/Diterima — masuk Peta Cerita/)).toBeInTheDocument()
+  })
+
+  it('kuota habis menampilkan pesan jujur', async () => {
+    setNaraTransportForTests(async () => ({
+      data: null,
+      error: {
+        context: new Response(
+          JSON.stringify({
+            code: 'kuota-habis',
+            pesan: 'Jatah kredit Nara hari ini habis. Kembali besok, atau gunakan salin-prompt.',
+            kredit_tersisa: 0,
+          }),
+          { status: 429, headers: { 'Content-Type': 'application/json' } },
+        ),
+      },
+    }))
+
+    render(
+      <NaraPanel editor={{ label: 'Bab 1', judul: 'Kontrak Terakhir', teks: 'Arka memburu naga.' }} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Analisis bab/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Jatah kredit Nara hari ini habis/)
+  })
+
+  it('tombol ikon kanan membuka drawer, tutup dan Esc menutupnya', async () => {
+    setNaraTransportForTests(async () => ({ data: null, error: null }))
+    const { container } = render(<NaraDock stageId="dermaga-premis" />)
+    const drawer = container.querySelector('.nara-drawer')
+
+    const fab = screen.getByRole('button', { name: 'Buka Nara' })
+    expect(fab).toHaveAttribute('aria-expanded', 'false')
+    expect(drawer).toHaveAttribute('aria-hidden', 'true')
+
+    await userEvent.click(fab)
+    expect(fab).toHaveAttribute('aria-expanded', 'true')
+    expect(drawer).toHaveAttribute('aria-hidden', 'false')
+    expect(drawer).toHaveClass('nara-drawer-open')
+    expect(screen.getByRole('button', { name: /Uji tahap ini/ })).toBeInTheDocument()
+    expect(screen.getByText(/Konteks aktif:/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup Nara' }))
+    expect(fab).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(fab)
+    await userEvent.keyboard('{Escape}')
+    expect(fab).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('belum login: aksi disembunyikan, salin-prompt tetap ada di tahap', () => {
+    useSyncStore.setState({ status: 'signed-out', user: null })
+    setNaraTransportForTests(async () => ({ data: null, error: null }))
+    render(<NaraPanel stageId="dermaga-premis" />)
+    expect(screen.getByText(/Masuk dulu dengan akun PetaNara/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Uji tahap ini/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/salin-prompt ke AI pilihanmu/)).toBeInTheDocument()
+  })
+})

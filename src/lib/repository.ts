@@ -30,6 +30,7 @@ import {
 import { displayTitle, totalWordCount } from './manuscript'
 import { normalizeCovers } from './cover'
 import { normalizeStoryGraph } from './storyGraph'
+import { normalizeNaraReports } from './nara'
 import { newId } from './types'
 
 const DB_NAME = 'petanara'
@@ -637,7 +638,8 @@ function validateState(value: unknown): ProjectState {
     value.schemaVersion !== 3 &&
     value.schemaVersion !== 4 &&
     value.schemaVersion !== 5 &&
-    value.schemaVersion !== 6
+    value.schemaVersion !== 6 &&
+    value.schemaVersion !== 7
   ) {
     throw new Error('Versi skema file tidak didukung. Ekspor ulang dari PetaNara versi ini.')
   }
@@ -673,7 +675,7 @@ function validateState(value: unknown): ProjectState {
     typeof project.projectTitle === 'string' ? project.projectTitle : judulLama
 
   return normalizeState({
-    schemaVersion: 6,
+    schemaVersion: 7,
     project: {
       judul: judulLama,
       projectTitle,
@@ -694,6 +696,7 @@ function validateState(value: unknown): ProjectState {
       exports: validateExports(project.exports),
       covers: normalizeCovers(project.covers),
       storyGraph: { nodes: [], edges: [], dismissedSources: [], dismissedEdges: [] },
+      naraReports: normalizeNaraReports(project.naraReports),
       // Graph mentah diteruskan lewat normalizeState di bawah.
       ...(isRecord(project.storyGraph) || Array.isArray(project.storyGraph)
         ? { storyGraph: project.storyGraph as never }
@@ -768,12 +771,13 @@ function normalizeState(state: ProjectState): ProjectState {
       exports: exports.map((event) => ({ ...event })),
   }
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     project: {
       ...normalizedProject,
       // Graph dinormalisasi terhadap karakter/lokasi hasil akhir:
       // node awal tumbuh deterministik, nama tertaut mengikuti sumber.
       storyGraph: normalizeStoryGraph(state.project.storyGraph, normalizedProject),
+      naraReports: normalizeNaraReports(state.project.naraReports),
     },
     completed,
     // Perayaan hanya bermakna pada perjalanan tuntas; flag lama pada

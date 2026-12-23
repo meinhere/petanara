@@ -10,6 +10,7 @@ import Bookshelf from '../components/Bookshelf'
 import BackupBanner from '../components/BackupBanner'
 import MotionControl, { CompactLabelOptions, MotionOptions } from '../components/MotionControl'
 import TopbarMenu from '../components/TopbarMenu'
+import NaraDock from '../features/mentor/NaraDock'
 import { AccountMenu, AccountSection, SyncOverlays } from '../components/AccountPanel'
 import { importBook, initSync } from '../lib/sync'
 import {
@@ -55,6 +56,7 @@ export default function App() {
   const openReader = useAppStore((state) => state.openReader)
   const printOpen = useAppStore((state) => state.printOpen)
   const storyGraphOpen = useAppStore((state) => state.storyGraphOpen)
+  const selectedStageId = useAppStore((state) => state.selectedStageId)
   const openStoryGraph = useAppStore((state) => state.openStoryGraph)
   const theme = useAppStore((state) => state.theme)
   const setTheme = useAppStore((state) => state.setTheme)
@@ -417,6 +419,7 @@ export default function App() {
         )}
 
         <StagePanel />
+        <NaraDock stageId={selectedStageId} />
         {showCelebration && <CelebrationCard />}
         <Bookshelf open={bookshelfOpen} onClose={() => setBookshelfOpen(false)} />
       </main>

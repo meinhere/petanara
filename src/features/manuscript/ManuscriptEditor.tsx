@@ -18,6 +18,7 @@ import {
 import type { ProjectData, RichTextDocument, SceneCard } from '../../lib/types'
 import { relevantNodesForScene, STORY_NODE_LABELS } from '../../lib/storyGraph'
 import { downloadText } from '../publish/download'
+import NaraDock from '../mentor/NaraDock'
 import { AccountMenu } from '../../components/AccountPanel'
 import {
   BackIcon,
@@ -617,6 +618,23 @@ function ReferenceCard({
   )
 }
 
+function EditorNaraDock({ entry }: { entry: ManuscriptEntry | null }) {
+  const label = entry
+    ? entry.kind === 'scene'
+      ? `Bab ${entry.bab} scene ${entry.urutan}`
+      : `Bab ${entry.bab}`
+    : 'Editor naskah'
+  return (
+    <NaraDock
+      editor={{
+        label,
+        judul: entry?.judul ?? '',
+        teks: entry?.content.text ?? '',
+      }}
+    />
+  )
+}
+
 export default function ManuscriptEditor() {
   const data = useAppStore((state) => state.data)
   const loaded = useAppStore((state) => state.loaded)
@@ -747,7 +765,9 @@ export default function ManuscriptEditor() {
               </div>
             </>
           ) : (
-            <ReferenceCard project={data.project} scene={selected?.scene ?? null} />
+            <>
+              <ReferenceCard project={data.project} scene={selected?.scene ?? null} />
+            </>
           )}
         </div>
       )}
@@ -828,6 +848,8 @@ export default function ManuscriptEditor() {
           </button>
         </nav>
       )}
+      {/* Nara melayang di tepi kanan; mode fokus menyembunyikannya. */}
+      {!focusMode && <EditorNaraDock entry={selected} />}
     </div>
   )
 }
