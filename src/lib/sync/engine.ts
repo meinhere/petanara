@@ -901,10 +901,17 @@ export class SyncEngine {
    * Tempelkan kembali kaitan cloud sesudah berpindah ke buku lokal
    * lain. Buku tanpa kaitan diperlakukan sebagai buku baru; buku
    * terkait dibandingkan dengan baris cloud-nya — sama berarti
-   * tersinkron, berbeda berarti pilihan pengguna, tidak pernah
-   * penimpaan diam-diam.
+   * tersinkron. Bila hash terakhir tersinkron buku ini diketahui,
+   * perbedaan satu sisi bukan konflik: lokal bersih menerima versi
+   * cloud yang lebih baru, lokal berubah mendorong ke cloud yang
+   * belum bergerak. Hanya perubahan dua sisi (atau hash tidak
+   * diketahui, data lama) yang menjadi pilihan pengguna — tidak
+   * pernah penimpaan diam-diam atas tulisan yang belum tersinkron.
    */
-  async attachLocalProject(cloudProjectId: string | null): Promise<void> {
+  async attachLocalProject(
+    cloudProjectId: string | null,
+    lastSyncedHash?: string | null,
+  ): Promise<void> {
     const user = this.snapshot.user
     if (!this.client || !user) return
     if (!cloudProjectId) {
@@ -950,6 +957,28 @@ export class SyncEngine {
         )
         if (identical) {
           this.markSynced(identical, documentHash(localState))
+          return
+        }
+        if (lastSyncedHash && documentHash(localState) === lastSyncedHash) {
+          // Lokal persis seperti sinkron terakhir buku ini; yang
+          // bergerak hanya cloud (perangkat lain). Terapkan versi
+          // cloud tanpa dialog — tidak ada tulisan lokal yang hilang.
+          await this.applyCloudRow(row)
+          return
+        }
+        if (lastSyncedHash && documentHash(row.document) === lastSyncedHash) {
+          // Cloud persis seperti sinkron terakhir; yang bergerak
+          // hanya lokal. Dorong seperti biasa dengan kunci optimistis
+          // versi cloud saat ini.
+          this.meta = {
+            userId: user.id,
+            projectId: row.id,
+            version: row.version,
+            lastSyncedHash,
+            lastSyncedAt: this.snapshot.lastSyncedAt,
+          }
+          this.emit({ activeProjectId: row.id, pendingPush: true })
+          await this.pushNow()
           return
         }
         this.meta = {

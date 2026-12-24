@@ -164,6 +164,9 @@ describe('rak buku lokal', () => {
     )
     expect(linked).toHaveLength(1)
     expect(linked[0]!.state.project.projectTitle).toBe('Buku Pertama')
+    // Titik temu per buku ikut tersimpan agar perpindahan berikutnya
+    // bisa membedakan lokal bersih dari konflik dua sisi.
+    expect(linked[0]!.lastSyncedHash).toBe(firstHash)
     // Menempel ulang baris yang sama ke buku lain melepas kaitan lama:
     // satu baris cloud hanya menempel ke satu buku.
     const second = library.entries.find(

@@ -75,6 +75,14 @@ export interface LocalBookEntry {
   id: string
   /** Baris projects cloud yang menempel ke buku ini; null bila belum tersinkron. */
   cloudProjectId: string | null
+  /**
+   * Hash dokumen saat buku ini terakhir tersinkron ke baris cloud-nya.
+   * Inilah titik temu per buku: tanpanya, berpindah ke buku yang versi
+   * cloud-nya sudah bergerak di perangkat lain selalu terlihat seperti
+   * konflik dua sisi, padahal lokalnya bersih. Null untuk data lama
+   * yang belum pernah mencatatnya — jalur itu tetap meminta pilihan.
+   */
+  lastSyncedHash?: string | null
   state: ProjectState
 }
 
@@ -90,6 +98,7 @@ export interface LocalBookSummary {
   completedStages: number
   updatedAt: string
   cloudProjectId: string | null
+  lastSyncedHash: string | null
   active: boolean
   /** Data URL punggung buku untuk rak 3D; null bila belum diunggah. */
   coverSpine: string | null
@@ -115,6 +124,7 @@ function summarizeEntry(entry: LocalBookEntry, activeId: string): LocalBookSumma
     completedStages: entry.state.completed.length,
     updatedAt: entry.state.updatedAt,
     cloudProjectId: entry.cloudProjectId,
+    lastSyncedHash: entry.lastSyncedHash ?? null,
     active: entry.id === activeId,
     coverSpine: entry.state.project.covers?.spine ?? null,
   }
@@ -137,6 +147,7 @@ async function writeLibrary(library: LocalLibrary): Promise<void> {
       entries: library.entries.map((entry) => ({
         id: entry.id,
         cloudProjectId: entry.cloudProjectId,
+        lastSyncedHash: entry.lastSyncedHash ?? null,
         state: normalizeState(entry.state),
       })),
     },
@@ -166,6 +177,8 @@ async function getLibraryInternal(): Promise<LocalLibrary> {
           id: asOptionalString(item.id) || newId(),
           cloudProjectId:
             typeof item.cloudProjectId === 'string' ? item.cloudProjectId : null,
+          lastSyncedHash:
+            typeof item.lastSyncedHash === 'string' ? item.lastSyncedHash : null,
           state: migrateState(item.state),
         })
       } catch {
@@ -287,9 +300,14 @@ async function setActiveCloudProjectIdInternal(
 ): Promise<void> {
   const library = await getLibraryInternal()
   const entries = library.entries.map((entry) => {
-    if (entry.id === library.activeId) return { ...entry, cloudProjectId }
+    if (entry.id === library.activeId) {
+      // Kaitan berubah/dilepas: titik temu lama tidak berlaku lagi.
+      return entry.cloudProjectId === cloudProjectId
+        ? entry
+        : { ...entry, cloudProjectId, lastSyncedHash: null }
+    }
     if (cloudProjectId && entry.cloudProjectId === cloudProjectId) {
-      return { ...entry, cloudProjectId: null }
+      return { ...entry, cloudProjectId: null, lastSyncedHash: null }
     }
     return entry
   })
@@ -322,9 +340,15 @@ async function linkCloudProjectToBookInternal(
     library.entries.find((entry) => entry.id === library.activeId)
   if (!target) return
   const entries = library.entries.map((entry) => {
-    if (entry.id === target.id) return { ...entry, cloudProjectId }
+    if (entry.id === target.id) {
+      return {
+        ...entry,
+        cloudProjectId,
+        lastSyncedHash: hash ?? entry.lastSyncedHash ?? null,
+      }
+    }
     if (entry.cloudProjectId === cloudProjectId) {
-      return { ...entry, cloudProjectId: null }
+      return { ...entry, cloudProjectId: null, lastSyncedHash: null }
     }
     return entry
   })
@@ -345,6 +369,7 @@ async function saveSyncedStateInternal(
 ): Promise<LocalLibrary> {
   const library = await getLibraryInternal()
   const normalized = normalizeState(state)
+  const syncedHash = documentHash(normalized)
   const linked = library.entries.find(
     (entry) => entry.cloudProjectId === cloudProjectId,
   )
@@ -352,11 +377,13 @@ async function saveSyncedStateInternal(
     const next: LocalLibrary = {
       activeId: linked.id,
       entries: library.entries.map((entry) => {
-        if (entry.id === linked.id) return { ...entry, state: normalized }
+        if (entry.id === linked.id) {
+          return { ...entry, state: normalized, lastSyncedHash: syncedHash }
+        }
         // Satu baris cloud, satu buku: kaitan ganda dari bug lama
         // dilepas agar rak dan daftar cloud tetap konsisten.
         if (entry.cloudProjectId === cloudProjectId) {
-          return { ...entry, cloudProjectId: null }
+          return { ...entry, cloudProjectId: null, lastSyncedHash: null }
         }
         return entry
       }),
@@ -370,7 +397,12 @@ async function saveSyncedStateInternal(
       activeId: active.id,
       entries: library.entries.map((entry) =>
         entry.id === active.id
-          ? { ...entry, cloudProjectId, state: normalized }
+          ? {
+              ...entry,
+              cloudProjectId,
+              state: normalized,
+              lastSyncedHash: syncedHash,
+            }
           : entry,
       ),
     }
@@ -380,6 +412,7 @@ async function saveSyncedStateInternal(
   const entry: LocalBookEntry = {
     id: newId(),
     cloudProjectId,
+    lastSyncedHash: syncedHash,
     state: normalized,
   }
   const next: LocalLibrary = {

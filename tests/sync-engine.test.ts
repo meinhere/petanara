@@ -755,6 +755,77 @@ describe('buku baru di rak saat sudah masuk (multi-proyek)', () => {
     expect(client.projects).toHaveLength(2)
   })
 
+  it('lokal bersih, cloud bergerak di perangkat lain: diterapkan tanpa dialog', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    const row = client.projects[0]!
+    const syncedHash = documentHash(structuredClone(row.document))
+
+    // Perangkat lain memajukan baris yang sama; rak perangkat ini
+    // masih memegang versi sinkron terakhir persis.
+    await client.updateProject(
+      row.id,
+      row.version,
+      'Buku Pertama',
+      makeState('Buku Pertama', 1200, 8),
+    )
+    local.state = structuredClone(row.document)
+    await engine.attachLocalProject(row.id, syncedHash)
+    await settle()
+
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+    expect(engine.getSnapshot().activeProjectId).toBe(row.id)
+    expect(local.state.project.outline[0]!.content.text.split(' ')).toHaveLength(
+      1200,
+    )
+    expect(client.projects).toHaveLength(1)
+  })
+
+  it('lokal berubah, cloud belum bergerak: didorong tanpa dialog', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    const row = client.projects[0]!
+    const syncedHash = documentHash(structuredClone(row.document))
+    const versionBefore = row.version
+
+    local.state = makeState('Buku Pertama', 1100, 8)
+    await engine.attachLocalProject(row.id, syncedHash)
+    await settle()
+
+    expect(engine.getSnapshot().pendingChoice).toBeNull()
+    const after = client.projects.find((item) => item.id === row.id)!
+    expect(after.version).toBe(versionBefore + 1)
+    expect(after.document.project.outline[0]!.content.text.split(' ')).toHaveLength(
+      1100,
+    )
+    expect(client.projects).toHaveLength(1)
+  })
+
+  it('dua sisi berubah sejak titik temu: tetap pilihan pengguna', async () => {
+    const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
+    await engine.init()
+    await engine.signIn(USER.email, 'rahasia')
+    await settle()
+    const row = client.projects[0]!
+    const syncedHash = documentHash(structuredClone(row.document))
+
+    await client.updateProject(
+      row.id,
+      row.version,
+      'Buku Pertama',
+      makeState('Buku Pertama', 1200, 8),
+    )
+    local.state = makeState('Buku Pertama', 1100, 8)
+    await engine.attachLocalProject(row.id, syncedHash)
+    await settle()
+
+    expect(engine.getSnapshot().pendingChoice).not.toBeNull()
+  })
+
   it('buku lokal lama belum tersinkron diunggah sebagai baris baru saat ditempel', async () => {
     const { client, local, engine } = setup(makeState('Buku Pertama', 1000, 8))
     await engine.init()

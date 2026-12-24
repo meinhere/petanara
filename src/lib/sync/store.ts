@@ -173,7 +173,7 @@ export async function switchLocalBook(id: string): Promise<boolean> {
     if (!(await ready.prepareLocalSwitch())) return false
     const switched = await useAppStore.getState().switchBook(id)
     if (!switched) return false
-    await ready.attachLocalProject(book.cloudProjectId)
+    await ready.attachLocalProject(book.cloudProjectId, book.lastSyncedHash)
     return true
   }
   return useAppStore.getState().switchBook(id)
